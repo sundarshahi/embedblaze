@@ -28,7 +28,26 @@ fn threads() -> usize {
     env_num("EMBEDBLAZE_THREADS", 1.0).unwrap_or_else(|e| fatal(&e)) as usize
 }
 
+/// macOS keeps freed large blocks in a cache, read from MallocLargeCache when the process starts: over texts of varied
+/// lengths it held ~85 MB (measured, vmmap "Malloc Large (empty)"). Off, by starting again with it set.
+/// Linux needs nothing: the image's MALLOC_MMAP_THRESHOLD_ returns large blocks to the kernel when freed.
+#[cfg(target_os = "macos")]
+fn without_large_cache() {
+    use std::os::unix::process::CommandExt;
+    if std::env::var_os("MallocLargeCache").is_none() {
+        let mut args = std::env::args_os();
+        let me = std::env::current_exe().ok().or_else(|| args.next().map(Into::into));
+        if let Some(me) = me {
+            let err =
+                std::process::Command::new(me).args(std::env::args_os().skip(1)).env("MallocLargeCache", "0").exec();
+            eprintln!("re-exec without the large-block cache failed: {err}"); // carries on with it
+        }
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "macos")]
+    without_large_cache();
     match std::env::args().nth(1).as_deref() {
         None => {}
         Some("--help" | "-h") => return println!("{HELP}"),

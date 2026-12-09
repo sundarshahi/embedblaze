@@ -1,8 +1,8 @@
 # embedblaze
 
 Our private text-embedding service for meaning-based search: **multilingual-e5-small** (intfloat, MIT), int8, on
-ONNX Runtime, CPU only, in **about 100 MB of memory** under load (measured max 98–100 MiB resident; worst-case
-benchmark peak 124 MiB). Rust, std-only HTTP server in ocrblaze's pattern:
+ONNX Runtime, CPU only, in **about 100 MB of memory** under load (measured max 98–100 MiB resident on macOS; 115 MiB
+cgroup peak in a Linux container over a 100-batch backfill). Rust, std-only HTTP server in ocrblaze's pattern:
 bearer token or nothing starts, bounded queue, no network at run time, the model pinned by SHA-256 and checked at
 every start, and no text or vector ever logged.
 
@@ -65,8 +65,8 @@ docker run -d --name embedblaze --restart unless-stopped --read-only --cap-drop 
 ```
 
 The image is distroless, non-root (10001), writes nothing, needs no network (put it on the private network only;
-the token is the second lock). Image 179 MB (model files 136 MB). Memory limit **192m** leaves ~90 MB headroom
-over the measured peak.
+the token is the second lock). Image 179 MB (model files 136 MB). Memory limit **192m**: the measured cgroup peak over a
+100-batch backfill is 115 MiB (77 MiB of it after start), leaving ~75 MiB of room.
 
 ## Numbers (measured 2026-12-10, Apple M2 Pro, macOS, this repo's release build)
 
@@ -75,7 +75,7 @@ Devanagari Nepali, Hindi, romanised Nepali, Spanish, French, German, Portuguese,
 empty and whitespace-only, control characters, full-width, two 512-token texts): cosine **min 0.9961, mean 0.9983**.
 Token ids: **32 / 32 identical** to Hugging Face's fast tokenizer (transformers 5.27, tokenizers 0.23).
 
-**Memory** (resident set):
+**Memory** (resident set; short runs on 0.1.0, before the fixes under "Sustained backfill"):
 
 | | threads 1 | threads 2 |
 |---|---|---|
@@ -83,11 +83,33 @@ Token ids: **32 / 32 identical** to Hugging Face's fast tokenizer (transformers 
 | under load: 4 clients at once, 20 × 64-passage batches (~300 tokens each) + 200 queries, all 200s | max **98 MiB** (median 84) | max **100 MiB** (median 95) |
 | `--bench` process peak, incl. 64 × 512-token texts (the worst case; varies run to run) | 103–119 MiB | 124 MiB |
 
-**Linux container** (this image built with Kiri, linux/arm64, `--read-only --cap-drop ALL --memory 192m`): cgroup
-memory peak (resident + page cache of the model files) **93 MiB** idle after start, **140 MiB** after 4 clients
-each sent two 64-text batches of ~450 tokens at once; never OOM-killed. With threads 1 those batches take ~16 s
-each, so of the 8 requests 4 were answered and 4 got 503 busy after waiting EMBEDBLAZE_QUEUE_WAIT_S (30 s): the
-queue holding, as designed.
+**Sustained backfill** (100 batches × 32 passages of 10–400 mixed English/Nepali words, i.e. every length up to the
+512-token cap; threads 1; one client, as a Rails backfill sends them):
+
+| | before (0.1.0, e6f500b) | now |
+|---|---|---|
+| macOS, resident max / median (`ps` every 0.25 s) | 188 / 158 MiB | **98 / 77 MiB** |
+| macOS, `time -l` maximum resident | 188 MiB | 99 MiB |
+| macOS, wall time | 436 s | 522 s (+20%: see below) |
+| Linux container, 192m limit: cgroup `memory.peak` (resident + page cache charged to it) | 191 MiB, reached at start | **115 MiB** (77 MiB after start) |
+| Linux container: usage without inactive cache (`stats`, every 2 s), max / median | 139 / 120 MiB | **109 / 86 MiB** |
+| Linux container, wall time | 470 s | 478 s |
+
+Container: this image built with Kiri, linux/arm64, `--read-only --cap-drop ALL --memory 192m --memory-swap 192m`;
+never OOM-killed. Earlier, 4 clients each sending two 64-text batches of ~450 tokens at once: of the 8 requests 4
+were answered and 4 got 503 busy after waiting EMBEDBLAZE_QUEUE_WAIT_S (30 s), the queue holding as designed.
+
+What the 0.1.0 numbers missed, and the fixes:
+- **macOS** keeps freed large blocks (each text length frees blocks of its own sizes) in a cache: ~85 MB of
+  "Malloc Large (empty)" in `vmmap` after a few batches. The server now starts itself again with
+  `MallocLargeCache=0` (macOS only; `malloc_zone_pressure_relief` after each text did not help). Cost: +20% time on
+  macOS, which is only for development. Linux already returns blocks of 1 MB or more to the kernel when freed
+  (the image's `MALLOC_MMAP_THRESHOLD_`), so Linux speed is unchanged.
+- **Linux page cache** is charged to the container: reading all 136 MB of model files at start (to check their
+  SHA-256) put the cgroup at 191 MiB of 192 before the first request, and every row read from embeddings.bin stayed
+  cached. Now pages are dropped every 8 MiB while hashing, after ONNX Runtime has read body.onnx, and after each
+  text for the table (read without readahead). The kernel could reclaim that cache, so it was never an OOM risk,
+  but it left no visible headroom and made `memory.peak` useless as an alarm.
 
 **Latency** (`--bench`, inside the process):
 
@@ -113,6 +135,7 @@ The research design (e5-small int8 as published, HF tokenizers) measured 390–4
 | One text per forward pass | no padding; activations bounded by one 512-token text (attention 12 × 512 × 512 floats); see "Batching" |
 | ONNX Runtime: CPU arena off, memory pattern off, Extended (not All) graph optimizations, intra-op spinning off | All vs Extended: peak 110 vs 103 MiB at the same speed; prepacking off was slower (6.0 vs 4.3 s) with no memory gain, so it stays on |
 | Loading in sequence (ONNX Runtime, then tokenizer, then table), files streamed through SHA-256, `malloc_trim` after each request (glibc) | the loading peaks don't stack: 78 MiB after load instead of 144 |
+| macOS: `MallocLargeCache=0`; Linux: model files' and table rows' pages dropped from the page cache | backfill peak 188 → 98 MiB (macOS), cgroup peak 191 → 115 MiB (Linux); see "Sustained backfill" |
 
 **Vocabulary trimming** (Ushio et al. 2023) was evaluated and not built: with the table on disk it would save 0 MB
 of memory, and removing tokens changes how text is split, so vectors would drift from the reference for every text

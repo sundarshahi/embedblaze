@@ -68,11 +68,18 @@ fn check_sha(name: &str, got: &[u8], want: &str) -> Result<(), String> {
 }
 
 /// Reads through a file, hashing what is read.
-struct Hashing(File, Sha256);
+/// The file's pages leave the page cache every 8 MiB: in a container they count against the memory limit, and a
+/// fresh start that read all 136 MB of model files at once peaked at 191 MiB of a 192 MiB limit (measured).
+struct Hashing(File, Sha256, usize);
 impl std::io::Read for Hashing {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.0.read(buf)?;
         self.1.update(&buf[..n]);
+        self.2 += n;
+        if self.2 >= 8 << 20 || n == 0 {
+            drop_cache(&self.0);
+            self.2 = 0;
+        }
         Ok(n)
     }
 }
@@ -80,7 +87,7 @@ impl std::io::Read for Hashing {
 /// Opens `name` in `dir` for reading through `use_it`, then checks everything read against the pinned SHA-256.
 fn read_pinned<T>(dir: &Path, name: &str, use_it: impl FnOnce(&mut Hashing) -> Result<T, String>) -> Result<T, String> {
     let file = File::open(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
-    let mut r = Hashing(file, Sha256::new());
+    let mut r = Hashing(file, Sha256::new(), 0);
     let value = use_it(&mut r)?;
     std::io::copy(&mut r, &mut std::io::sink()).map_err(|e| format!("{name}: {e}"))?;
     check_sha(name, &r.1.finalize(), pin(name))?;
@@ -105,6 +112,12 @@ impl Table {
     fn open(dir: &Path) -> Result<Table, String> {
         let name = "embeddings.bin";
         let file = read_pinned(dir, name, |r| r.0.try_clone().map_err(|e| format!("{name}: {e}")))?;
+        #[cfg(target_os = "linux")]
+        unsafe {
+            use std::os::fd::AsRawFd;
+            libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_RANDOM);
+            // one 384-byte row: no readahead
+        }
         let mut head = [0u8; TABLE_HEADER as usize];
         file.read_exact_at(&mut head, 0).map_err(|e| format!("{name}: {e}"))?;
         let word = |i: usize| u32::from_le_bytes(head[i..i + 4].try_into().unwrap());
@@ -160,7 +173,6 @@ impl Engine {
     /// Loads and checks the three files in `dir`; ONNX Runtime runs one operator at a time on `threads` threads.
     pub fn load(dir: &Path, threads: usize) -> Result<Engine, String> {
         // one after the other, so their loading peaks don't add up: ONNX Runtime first, the largest
-        read_pinned(dir, "body.onnx", |_| Ok(()))?;
         let err = |e: ort::Error| format!("onnx runtime: {e}");
         let session = Session::builder(environment()?)
             .map_err(err)?
@@ -179,6 +191,8 @@ impl Engine {
             .map_err(|e| err(e.into()))?
             .commit_from_file(dir.join("body.onnx"))
             .map_err(err)?;
+        // checked after ONNX Runtime has read it, so that read's pages are dropped too; a mismatch never runs
+        read_pinned(dir, "body.onnx", |_| Ok(()))?;
         trim();
         let tok = load_tokenizer(dir)?;
         trim();
@@ -198,7 +212,9 @@ impl Engine {
     /// Mean-pooled, L2-normalized vectors, in input order.
     pub fn run(&self, ids: &[Vec<u32>]) -> Result<Vec<Vec<f32>>, String> {
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        let out = ids.iter().map(|ids| self.forward(&mut session, ids)).collect();
+        // the rows' pages leave the page cache after each text, so it never holds more than one text's (<= 2 MB)
+        let out =
+            ids.iter().map(|ids| self.forward(&mut session, ids).inspect(|_| drop_cache(&self.table.file))).collect();
         drop(session);
         trim();
         out
