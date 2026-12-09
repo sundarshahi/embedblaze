@@ -1,0 +1,8 @@
+# The build context: only what the Dockerfile copies.
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!src/**
+!build/prepare_model.py
+!build/requirements-prepare.txt

@@ -1,0 +1,30 @@
+[package]
+name = "embedblaze"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "Private text-embedding service: multilingual-e5-small (int8) on ONNX Runtime, CPU-only, low memory"
+publish = false
+
+[features]
+default = ["download-binaries"]
+# ONNX Runtime prebuilt by the `ort` crate, linked in: nothing to install (local builds, tests).
+download-binaries = ["ort/download-binaries", "ort/tls-rustls", "ort/copy-dylibs"]
+# Load libonnxruntime at run time from ORT_DYLIB_PATH (the Docker image).
+load-dynamic = ["ort/load-dynamic"]
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+unicode-segmentation = "1"
+sha2 = "0.10"
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[profile.test]
+opt-level = 3
