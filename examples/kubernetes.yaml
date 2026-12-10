@@ -1,0 +1,73 @@
+# embedblaze in Kubernetes: one replica, reachable only from pods labelled embedblaze-client: "true".
+#   kubectl create secret generic embedblaze --from-literal=token="$(openssl rand -hex 32)"
+#   kubectl apply -f examples/kubernetes.yaml
+# Callers use http://embedblaze:8869 with the same token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embedblaze
+  labels: {app: embedblaze}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: embedblaze}
+  template:
+    metadata:
+      labels: {app: embedblaze}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 25
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: embedblaze
+          image: ghcr.io/sundarshahi/embedblaze:0.3.0
+          ports:
+            - {name: http, containerPort: 8869}
+          env:
+            - name: EMBEDBLAZE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: embedblaze, key: token}
+            - {name: EMBEDBLAZE_THREADS, value: "1"}
+          resources:
+            requests: {cpu: "1", memory: 192Mi}
+            limits: {cpu: "1", memory: 192Mi}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: embedblaze
+spec:
+  selector: {app: embedblaze}
+  ports:
+    - {name: http, port: 8869, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: embedblaze
+spec:
+  podSelector:
+    matchLabels: {app: embedblaze}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {embedblaze-client: "true"}
+      ports:
+        - {port: 8869}

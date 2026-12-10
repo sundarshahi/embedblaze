@@ -1,4 +1,4 @@
-//! embedblaze: the HTTP embedding server (README.md). Settings are EMBEDBLAZE_* environment variables.
+//! embedblaze: the HTTP embedding server (docs/api.md). Settings are EMBEDBLAZE_* environment variables.
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};

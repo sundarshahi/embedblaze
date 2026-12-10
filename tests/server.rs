@@ -1,4 +1,4 @@
-//! The HTTP contract (README.md), against real servers on 127.0.0.1. Needs the model files (EMBEDBLAZE_MODEL_DIR).
+//! The HTTP contract (docs/api.md), against real servers on 127.0.0.1. Needs the model files (EMBEDBLAZE_MODEL_DIR).
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, ChildStderr, Command, Stdio};

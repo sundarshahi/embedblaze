@@ -176,7 +176,7 @@ impl Engine {
         let err = |e: ort::Error| format!("onnx runtime: {e}");
         let session = Session::builder(environment()?)
             .map_err(err)?
-            // Extended, not All: same speed here, ~10-20 MB less resident (measured: README.md, "Memory")
+            // Extended, not All: same speed here, ~10-20 MB less resident (measured: docs/design.md, "Memory")
             .with_optimization_level(GraphOptimizationLevel::Level2)
             .map_err(|e| err(e.into()))?
             .with_intra_threads(threads.max(1))

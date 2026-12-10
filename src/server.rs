@@ -850,6 +850,21 @@ mod tests {
     }
 
     #[test]
+    fn openapi_lists_every_error_code() {
+        let spec = include_str!("../docs/openapi.yaml");
+        let src = include_str!("server.rs");
+        let codes: Vec<&str> = src
+            .split("code(")
+            .filter(|s| s.len() > 6 && s.as_bytes()[..3].iter().all(u8::is_ascii_digit) && &s[3..6] == ", \"")
+            .filter_map(|s| s[6..].split('"').next())
+            .collect();
+        assert!(codes.len() > 10 && codes.contains(&"busy") && codes.contains(&"not_found"), "{codes:?}");
+        for c in codes.iter().chain(&[TOO_MANY]) {
+            assert!(spec.contains(&format!("            - {c}\n")), "docs/openapi.yaml lacks error code {c}");
+        }
+    }
+
+    #[test]
     fn malformed_text_is_refused_or_kept_never_a_panic() {
         let p = |b: &[u8]| parse_embed(b);
         // not UTF-8, and lone surrogates in escapes: not JSON strings

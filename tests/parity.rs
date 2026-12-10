@@ -1,7 +1,7 @@
 //! Parity against Hugging Face (tests/fixtures/parity.json, made once by build/make_fixture.py):
 //!   ids      exactly transformers' fast tokenizer's, for every case
 //!   vectors  cosine >= 0.99 with sentence-transformers' fp32 e5-small, for every case (the int8 loss)
-//! Needs the model files: EMBEDBLAZE_MODEL_DIR (README.md, "Models").
+//! Needs the model files: EMBEDBLAZE_MODEL_DIR (CONTRIBUTING.md, "Set up").
 use embedblaze::{model_dir, Engine, Kind};
 
 #[derive(serde::Deserialize)]

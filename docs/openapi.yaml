@@ -1,0 +1,228 @@
+openapi: 3.1.0
+info:
+  title: embedblaze
+  version: 0.3.0
+  summary: Text in, 384-number vectors out (multilingual-e5-small, int8, CPU).
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  description: |
+    One request per connection: every answer carries `Connection: close`, `Cache-Control: no-store` and
+    `X-Content-Type-Options: nosniff`. Request bodies need `Content-Length` (chunked bodies are refused with 411)
+    and are at most 524,288 bytes. Any other path is 404 `not_found`; a known path with the wrong method is 405
+    `method_not_allowed`. See docs/api.md.
+servers:
+  - url: http://127.0.0.1:8869
+paths:
+  /v1/embed:
+    post:
+      operationId: embed
+      summary: Embed 1 to 64 texts.
+      description: |
+        Checks, in this order: the token (401), the declared length (411, 413), a free place in the queue (503),
+        then the body (400). The server adds the prefix `query: ` or `passage: `; send raw text. Texts longer than
+        512 tokens are cut at 512. Vectors come back in input order, L2-normalized.
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbedRequest"
+            example:
+              kind: query
+              texts: ["how do I reset my password?"]
+      responses:
+        "200":
+          description: One vector per text, in input order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedResponse"
+        "400":
+          description: |
+            `bad_json` (not JSON, not UTF-8, a lone surrogate, wrong types, a repeated key), `bad_kind`, `no_texts`,
+            `too_many_texts`, `text_too_long`, or `bad_request` (malformed HTTP, a bad `Content-Length`, more body
+            than declared).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "`unauthorized`: missing or wrong token. Checked before the body is read."
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                const: Bearer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "411":
+          description: "`length_required`: no `Content-Length`, or `Transfer-Encoding` present."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "`body_too_large`: `Content-Length` above 524,288. Checked before the body is read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "431":
+          $ref: "#/components/responses/HeadersTooLarge"
+        "500":
+          description: "`internal`: an engine error or a bug. The server carries on."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/Busy"
+  /health:
+    get:
+      operationId: health
+      summary: Ready to embed. No token.
+      description: |
+        The port opens only after the model is loaded and checked, so any 200 means ready. Answered without the
+        engine, so it stays fast while the engine is busy.
+      security: []
+      responses:
+        "200":
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "503":
+          $ref: "#/components/responses/Busy"
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Prometheus text format. Counts only. No token.
+      security: []
+      responses:
+        "200":
+          description: Prometheus text exposition format 0.0.4.
+          content:
+            text/plain; version=0.0.4:
+              schema:
+                type: string
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "503":
+          $ref: "#/components/responses/Busy"
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: The value of EMBEDBLAZE_TOKEN.
+  schemas:
+    EmbedRequest:
+      type: object
+      required: [kind, texts]
+      properties:
+        kind:
+          type: string
+          enum: [query, passage]
+          description: "`query` for search input, `passage` for the documents searched."
+        texts:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 8000
+      description: Other fields are ignored.
+    EmbedResponse:
+      type: object
+      required: [model, dims, vectors]
+      properties:
+        model:
+          $ref: "#/components/schemas/ModelKey"
+        dims:
+          type: integer
+          const: 384
+        vectors:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: array
+            minItems: 384
+            maxItems: 384
+            items:
+              type: number
+    Health:
+      type: object
+      required: [status, model, dims]
+      properties:
+        status:
+          type: string
+          const: ready
+        model:
+          $ref: "#/components/schemas/ModelKey"
+        dims:
+          type: integer
+          const: 384
+    ModelKey:
+      type: string
+      pattern: "^multilingual-e5-small-int8@[0-9a-f]{12}$"
+      description: Store it beside every vector. A different key means vectors are not comparable; re-embed.
+      example: multilingual-e5-small-int8@03e0c802214a
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - bad_json
+            - bad_kind
+            - no_texts
+            - too_many_texts
+            - text_too_long
+            - bad_request
+            - unauthorized
+            - not_found
+            - method_not_allowed
+            - length_required
+            - body_too_large
+            - headers_too_large
+            - busy
+            - internal
+  responses:
+    Busy:
+      description: |
+        `busy`: too many connections, too many requests waiting, or no turn on the engine within
+        EMBEDBLAZE_QUEUE_WAIT_S. Retry later or fall back.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    MethodNotAllowed:
+      description: "`method_not_allowed`."
+      headers:
+        Allow:
+          description: The path's method, `GET` or `POST`.
+          schema:
+            type: string
+            enum: [GET, POST]
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    HeadersTooLarge:
+      description: "`headers_too_large`: the request head is over 8,192 bytes."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
