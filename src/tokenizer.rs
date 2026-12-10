@@ -278,7 +278,7 @@ fn find_charsmap(v: &serde_json::Value) -> Option<&str> {
 fn parse_charsmap(raw: &[u8]) -> Result<(Vec<u32>, String), String> {
     let size = raw.get(..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).ok_or("charsmap: short")?;
     let units = raw.get(4..4 + size).ok_or("charsmap: short")?;
-    let trie = units.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    let trie = units.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
     let normalized = String::from_utf8(raw[4 + size..].to_vec()).map_err(|_| "charsmap: not UTF-8")?;
     Ok((trie, normalized))
 }

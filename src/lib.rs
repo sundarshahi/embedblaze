@@ -232,7 +232,7 @@ impl Engine {
         }
         let mut words = vec![0f32; n * DIMS];
         let mut raw = [0u8; DIMS];
-        for (id, row) in ids.iter().zip(words.chunks_exact_mut(DIMS)) {
+        for (id, row) in ids.iter().zip(words.as_chunks_mut::<DIMS>().0) {
             self.table.row(*id, row, &mut raw).map_err(|e| format!("embeddings.bin: {e}"))?;
         }
         let err = |e: ort::Error| format!("onnx runtime: {e}");
@@ -244,7 +244,7 @@ impl Engine {
         let outputs = session.run(inputs).map_err(err)?;
         let (_, hidden) = outputs[0].try_extract_tensor::<f32>().map_err(err)?;
         let mut v = vec![0f32; DIMS];
-        for h in hidden.chunks_exact(DIMS) {
+        for h in hidden.as_chunks::<DIMS>().0 {
             v.iter_mut().zip(h).for_each(|(a, h)| *a += h);
         }
         v.iter_mut().for_each(|a| *a /= n as f32);
