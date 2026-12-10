@@ -1,0 +1,4 @@
+# Invalid requests may be refused for size before their content is read:
+# 413 is a correct refusal (docs/openapi.yaml), so it joins the default list.
+[checks.negative_data_rejection]
+expected-statuses = [400, 401, 403, 404, 405, 406, 409, 413, 415, 422, 428, 429, "5XX"]

@@ -133,7 +133,7 @@ jobs:
           # the server against docs/openapi.yaml: generated valid and invalid requests, every Schemathesis check
           docker run --rm --network host -v "$PWD/docs:/docs:ro" \
             schemathesis/schemathesis:4.35.3@sha256:2ecd870f728df128546c8515c75f37060879ba998c19913a5fd1fdfe631ae3b5 \
-            run /docs/openapi.yaml --url http://127.0.0.1:8869 -H "Authorization: Bearer $TOKEN" --max-examples 60 --checks all
+            --config-file /docs/schemathesis.toml run /docs/openapi.yaml --url http://127.0.0.1:8869 -H "Authorization: Bearer $TOKEN" --max-examples 60 --checks all
           # docker stop (SIGTERM) while a batch runs: the batch is answered, then exit 0
           small=$(python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["leave policy " * 100] * 8}))')
           curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -d "$small" localhost:8869/v1/embed > stop.code &
