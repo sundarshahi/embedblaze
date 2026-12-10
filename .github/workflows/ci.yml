@@ -94,8 +94,8 @@ jobs:
           for i in $(seq 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] && break; sleep 1; done
           [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ]
           [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8869/v1/embed -d '{}')" = 401 ]
-          body=$(python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["बिदा कसरी लिने? " * 120] * 64}, ensure_ascii=False))')
-          curl -sf -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$body" localhost:8869/v1/embed \
+          python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["बिदा कसरी लिने? " * 120] * 64}, ensure_ascii=False))' > body.json
+          curl -sf -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @body.json localhost:8869/v1/embed \
             | python3 -c 'import json, sys; a = json.load(sys.stdin); assert a["dims"] == 384 and len(a["vectors"]) == 64'
           curl -sf localhost:8869/metrics | grep '^embedblaze_requests_total{route="/v1/embed",status="200"} 1$'
           peak=$(docker exec "$id" /opt/embedblaze/embedblaze --memory-peak)
