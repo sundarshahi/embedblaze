@@ -2,7 +2,7 @@
 name = "embedblaze"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "Apache-2.0"
 description = "Private text-embedding service: multilingual-e5-small (int8) on ONNX Runtime, CPU-only, low memory"
 publish = false
@@ -21,12 +21,16 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # The grapheme rules must be Hugging Face tokenizers' (0.23.x ships 1.13.3): 1.14's Unicode 18 conjunct rule splits
 # "NBSP + virama + consonant" differently, and the ids then differ (found by build/tokenizer_diff.py).
 unicode-segmentation = "=1.13.3"
-sha2 = "0.10"
+# 0.11 uses the CPU's SHA-256 instructions on arm64 too (0.10 needed a feature): start-up 0.8 s -> 0.35 s.
+sha2 = "0.11"
 libc = "0.2"
 
+# Measured on the image's binary (docs/benchmarks.md): LTO and one codegen unit 1.40 -> 1.12 MB, strip -> 0.86 MB.
+# panic = "abort" would save 65 KB more but is not an option: a panic while answering must stay a 500.
 [profile.release]
 lto = true
 codegen-units = 1
+strip = true
 
 [profile.test]
 opt-level = 3
