@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0 (2026-12-10)
+
+Documentation, open-source project files, release signing and a faster start. The model files and the model key
+(`multilingual-e5-small-int8@03e0c802214a`) are unchanged, so stored vectors stay valid; the API is unchanged.
+
+- **Starts in half the time.** sha2 0.11 uses the CPU's SHA-256 instructions on arm64 too (0.10 needed a feature
+  for that), and every start checks the model files' SHA-256. In the container, start to ready went from 0.89 s
+  to 0.42 s (median of 7 starts; loading 0.80 s to 0.34 s). x86-64 used SHA-NI already. Vectors are byte-for-byte
+  the same. MSRV 1.85 to 1.88.
+- **Smaller binary.** `strip = true` in the release profile: 1.12 MB to 0.86 MB. `panic = "abort"` was measured
+  (65 KB less) and rejected: a panic while answering must stay a 500, not end the process.
+- **Docs.** A short README; `docs/` for the API (with an OpenAPI 3.1 description, validated in CI, and a unit test
+  that every error code the server sends is in it), operations, design, benchmarks and security (threat model,
+  known limits, how to verify a release image). Client examples for curl, Python and Ruby, run in CI against the
+  image; Docker Compose and Kubernetes examples.
+- **Releases.** A tag `v*` builds the image for linux/amd64 and linux/arm64, pushes it to
+  `ghcr.io/sundarshahi/embedblaze`, signs it with cosign (Sigstore keyless), attests SLSA build provenance and a
+  CycloneDX SBOM per platform, and publishes the GitHub release with this file's section as notes.
+- **Supply chain.** Every GitHub Action pinned by commit; read-only workflow permissions by default, write only
+  where a job needs it; OpenSSF Scorecard and CodeQL (Rust and the workflows); actionlint in CI; Dependabot for
+  crates, actions and base images, weekly and grouped. Base images moved into the `FROM` lines so Dependabot can
+  update them.
+- **Fixed:** a 405 answer's `Allow` header said `GET, POST` on every path; it now names the path's own method
+  (`POST` for `/v1/embed`, `GET` for the others). Found by Schemathesis against the new OpenAPI description, which
+  now runs in CI against the image.
+- SECURITY.md (private reporting through GitHub), CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1),
+  issue and pull request templates; Cargo.toml metadata.
+
 ## 0.2.0 (2026-12-10)
 
 Hardening for production. The model files and the model key (`multilingual-e5-small-int8@03e0c802214a`) are
