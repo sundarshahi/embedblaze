@@ -1,6 +1,8 @@
 # The build context: only what the Dockerfile copies.
 *
 !Cargo.toml
+!LICENSE
+!NOTICE
 !Cargo.lock
 !build.rs
 !src/**
