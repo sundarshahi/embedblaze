@@ -21,7 +21,7 @@ pub const TOKEN_MIN: usize = 32;
 pub const MAX_HEAD: usize = 8192;
 const DRAIN: Duration = Duration::from_secs(2);
 const BUSY: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: 15\r\n\
-Cache-Control: no-store\r\nConnection: close\r\n\r\n{\"code\":\"busy\"}";
+Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{\"code\":\"busy\"}";
 const JSON: &str = "application/json";
 
 pub struct Settings {

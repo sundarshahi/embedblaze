@@ -264,8 +264,9 @@ fn bounded_connections_and_queue() {
     // the one connection slot taken by an idle client: the next is turned away at once
     let idle = TcpStream::connect(addr).unwrap();
     std::thread::sleep(Duration::from_millis(200));
-    let (status, _, body) = send(addr, b"GET /health HTTP/1.1\r\n\r\n");
+    let (status, head, body) = send(addr, b"GET /health HTTP/1.1\r\n\r\n");
     assert_eq!((status, body.as_str()), (503, r#"{"code":"busy"}"#));
+    assert!(head.contains("\r\nX-Content-Type-Options: nosniff\r\n"), "{head}");
     drop(idle);
     std::thread::sleep(Duration::from_millis(2500)); // its header deadline (2 s) frees the slot
     assert_eq!(send(addr, b"GET /health HTTP/1.1\r\n\r\n").0, 200);
@@ -512,6 +513,16 @@ fn flags_and_exit_codes() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert_eq!(run(&["--health"], &[("EMBEDBLAZE_BIND", &bind)]).status.code(), Some(1));
+    // a bind that doesn't parse is a failed check, even with something healthy on the default port
+    if let Ok(l) = TcpListener::bind("127.0.0.1:8869") {
+        std::thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        assert_eq!(run(&["--health"], &[("EMBEDBLAZE_BIND", "127.0.0.1:8869")]).status.code(), Some(0));
+    }
+    assert_eq!(run(&["--health"], &[("EMBEDBLAZE_BIND", "garbage")]).status.code(), Some(1));
 }
 
 /// SIGTERM: no new connections, the request in flight is answered, exit 0.
@@ -586,6 +597,11 @@ fn files_are_checked_against_their_pins() {
     tok.push(b' ');
     std::fs::write(dir.join("tokenizer.json"), tok).unwrap();
     let err = Engine::load(&dir, 1).err().unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(err.contains("tokenizer.json: SHA-256"), "{err}");
+    // body.onnx is checked before ONNX Runtime parses it: bytes that aren't a model fail the pin, not the parser
+    std::fs::remove_file(dir.join("body.onnx")).unwrap();
+    std::fs::write(dir.join("body.onnx"), b"not a model").unwrap();
+    let err = Engine::load(&dir, 1).err().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(err.contains("body.onnx: SHA-256"), "{err}");
 }

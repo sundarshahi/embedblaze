@@ -1,6 +1,6 @@
 //! embedblaze: the HTTP embedding server (docs/api.md). Settings are EMBEDBLAZE_* environment variables.
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use embedblaze::server::{env_count, log, quiet_panics, request_stop, rss_bytes, stop_requested, Server, Settings};
@@ -10,7 +10,7 @@ const HELP: &str = "embedblaze: multilingual-e5-small text embeddings over HTTP
 
 Usage:
   embedblaze                 serve until SIGTERM or SIGINT, then finish the requests in flight and exit 0
-  embedblaze --health        exit 0 if the server on EMBEDBLAZE_BIND's port here answers GET /health 200, else 1
+  embedblaze --health        exit 0 if the server on EMBEDBLAZE_BIND answers GET /health 200, else 1
                              (--healthcheck is the same; the image's HEALTHCHECK, no shell needed)
   embedblaze --bench         load the model and time it: one JSON line (latency percentiles, memory)
   embedblaze --memory-peak   print this container's cgroup memory peak in bytes
@@ -27,8 +27,8 @@ Settings (environment):
   EMBEDBLAZE_HEADER_TIMEOUT_S / _BODY_TIMEOUT_S / _IO_TIMEOUT_S   5 / 10 / 10
   EMBEDBLAZE_SHUTDOWN_S      20       after SIGTERM, how long requests in flight get
 
-Exit codes: 0 stopped by a signal (or a flag's success), 1 a setting, a model file or the port refused, or
---health failed; 2 an unknown argument.";
+Exit codes: 0 stopped by a signal (or a flag's success), 1 a setting, a model file or the port refused,
+--health failed, or a second signal; 2 an unknown argument.";
 
 fn fatal(why: &str) -> ! {
     log(format!("{{\"event\":\"fatal\",\"error\":{}}}", serde_json::Value::from(why)));
@@ -93,7 +93,7 @@ fn main() {
         Some("--health" | "--healthcheck") => std::process::exit(health()),
         Some("--bench") => return bench(),
         Some("--memory-peak") => match std::fs::read_to_string("/sys/fs/cgroup/memory.peak") {
-            Ok(s) => return print!("{}", s.trim()),
+            Ok(s) => return println!("{}", s.trim()),
             Err(e) => fatal(&format!("cgroup v2 memory.peak: {e}")),
         },
         Some(a) => {
@@ -130,10 +130,14 @@ fn main() {
     }
 }
 
-/// GET /health on the configured port, on this machine: 0 if it answers 200 (the image's HEALTHCHECK).
+/// GET /health on EMBEDBLAZE_BIND (its loopback when it is 0.0.0.0 or ::): 0 if it answers 200 (the image's
+/// HEALTHCHECK). A bind that doesn't parse is 1.
 fn health() -> i32 {
-    let port = bind().to_socket_addrs().ok().and_then(|mut a| a.next()).map_or(8869, |a| a.port());
-    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)) else {
+    let Some(mut addr) = bind().to_socket_addrs().ok().and_then(|mut a| a.next()) else { return 1 };
+    if addr.ip().is_unspecified() {
+        addr.set_ip(if addr.is_ipv4() { Ipv4Addr::LOCALHOST.into() } else { Ipv6Addr::LOCALHOST.into() });
+    }
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
         return 1;
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(4)));

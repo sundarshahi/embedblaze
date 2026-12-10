@@ -86,7 +86,8 @@ impl std::io::Read for Hashing {
 
 /// Opens `name` in `dir` for reading through `use_it`, then checks everything read against the pinned SHA-256.
 fn read_pinned<T>(dir: &Path, name: &str, use_it: impl FnOnce(&mut Hashing) -> Result<T, String>) -> Result<T, String> {
-    let file = File::open(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+    let file =
+        File::open(dir.join(name)).map_err(|e| format!("{}: {e} (EMBEDBLAZE_MODEL_DIR)", dir.join(name).display()))?;
     let mut r = Hashing(file, Sha256::new(), 0);
     let value = use_it(&mut r)?;
     std::io::copy(&mut r, &mut std::io::sink()).map_err(|e| format!("{name}: {e}"))?;
@@ -172,7 +173,14 @@ pub struct Engine {
 impl Engine {
     /// Loads and checks the three files in `dir`; ONNX Runtime runs one operator at a time on `threads` threads.
     pub fn load(dir: &Path, threads: usize) -> Result<Engine, String> {
-        // one after the other, so their loading peaks don't add up: ONNX Runtime first, the largest
+        // one after the other, so their loading peaks don't add up: ONNX Runtime first, the largest.
+        // body.onnx is hashed before ONNX Runtime parses it, and loaded from the same open file (Linux), so nothing
+        // swapped in after the check is loaded.
+        let body = read_pinned(dir, "body.onnx", |r| r.0.try_clone().map_err(|e| format!("body.onnx: {e}")))?;
+        #[cfg(target_os = "linux")]
+        let body_path = PathBuf::from(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&body)));
+        #[cfg(not(target_os = "linux"))]
+        let body_path = dir.join("body.onnx");
         let err = |e: ort::Error| format!("onnx runtime: {e}");
         let session = Session::builder(environment()?)
             .map_err(err)?
@@ -189,10 +197,10 @@ impl Engine {
             .map_err(|e| err(e.into()))?
             .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])
             .map_err(|e| err(e.into()))?
-            .commit_from_file(dir.join("body.onnx"))
+            .commit_from_file(body_path)
             .map_err(err)?;
-        // checked after ONNX Runtime has read it, so that read's pages are dropped too; a mismatch never runs
-        read_pinned(dir, "body.onnx", |_| Ok(()))?;
+        drop_cache(&body);
+        drop(body);
         trim();
         let tok = load_tokenizer(dir)?;
         trim();
