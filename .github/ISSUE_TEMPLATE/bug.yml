@@ -1,0 +1,35 @@
+name: Bug report
+description: embedblaze crashed, refused a valid request, gave a wrong answer, or used more memory than documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Use made-up text in everything you paste here: no real documents, tokens or addresses. For a security issue, use the private report link instead."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The `docker run` (or command) you used and the request you sent. Leave the token out.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: embedblaze logs counts only, never texts; paste the lines around the problem.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version and platform
+      description: Output of `embedblaze --version`, and the machine (e.g. linux/arm64, 2 CPUs, --memory 192m).
+      placeholder: "embedblaze 0.3.0 multilingual-e5-small-int8@03e0c802214a, linux/amd64"
+    validations:
+      required: true

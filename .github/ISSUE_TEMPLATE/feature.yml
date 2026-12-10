@@ -1,0 +1,16 @@
+name: Feature request
+description: Something embedblaze should do that it doesn't.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem first, then the change you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: cost
+    attributes:
+      label: What would it cost?
+      description: embedblaze stays small on purpose. Say how the change would affect memory, latency or the API, if you know.
