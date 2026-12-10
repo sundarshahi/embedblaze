@@ -1,6 +1,6 @@
 [package]
 name = "embedblaze"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -18,7 +18,9 @@ load-dynamic = ["ort/load-dynamic"]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-unicode-segmentation = "1"
+# The grapheme rules must be Hugging Face tokenizers' (0.23.x ships 1.13.3): 1.14's Unicode 18 conjunct rule splits
+# "NBSP + virama + consonant" differently, and the ids then differ (found by build/tokenizer_diff.py).
+unicode-segmentation = "=1.13.3"
 sha2 = "0.10"
 libc = "0.2"
 

@@ -3,17 +3,32 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-use embedblaze::server::{env_num, log, quiet_panics, Server, Settings};
+use embedblaze::server::{env_count, log, quiet_panics, request_stop, rss_bytes, stop_requested, Server, Settings};
 use embedblaze::{model_dir, model_key, Engine, Kind};
 
 const HELP: &str = "embedblaze: multilingual-e5-small text embeddings over HTTP
 
 Usage:
-  embedblaze            serve (EMBEDBLAZE_TOKEN required; README.md)
-  embedblaze --health   exit 0 if this machine's server answers GET /health with 200
-  embedblaze --bench    load the model and time it: one JSON line (latency percentiles, memory)
+  embedblaze                 serve until SIGTERM or SIGINT, then finish the requests in flight and exit 0
+  embedblaze --health        exit 0 if the server on EMBEDBLAZE_BIND's port here answers GET /health 200, else 1
+                             (--healthcheck is the same; the image's HEALTHCHECK, no shell needed)
+  embedblaze --bench         load the model and time it: one JSON line (latency percentiles, memory)
   embedblaze --memory-peak   print this container's cgroup memory peak in bytes
-  embedblaze --help | --version";
+  embedblaze --help | --version
+
+Settings (environment):
+  EMBEDBLAZE_TOKEN           required, 32+ characters without spaces
+  EMBEDBLAZE_BIND            127.0.0.1:8869
+  EMBEDBLAZE_THREADS         1        ONNX Runtime threads (1-64)
+  EMBEDBLAZE_MODEL_DIR       /opt/embedblaze/models
+  EMBEDBLAZE_MAX_CONNECTIONS 16       open connections; more: 503 busy
+  EMBEDBLAZE_MAX_PENDING     8        requests with a body, waiting or running; more: 503 busy
+  EMBEDBLAZE_QUEUE_WAIT_S    30       longest wait for the engine, per text
+  EMBEDBLAZE_HEADER_TIMEOUT_S / _BODY_TIMEOUT_S / _IO_TIMEOUT_S   5 / 10 / 10
+  EMBEDBLAZE_SHUTDOWN_S      20       after SIGTERM, how long requests in flight get
+
+Exit codes: 0 stopped by a signal (or a flag's success), 1 a setting, a model file or the port refused, or
+--health failed; 2 an unknown argument.";
 
 fn fatal(why: &str) -> ! {
     log(format!("{{\"event\":\"fatal\",\"error\":{}}}", serde_json::Value::from(why)));
@@ -25,7 +40,30 @@ fn bind() -> String {
 }
 
 fn threads() -> usize {
-    env_num("EMBEDBLAZE_THREADS", 1.0).unwrap_or_else(|e| fatal(&e)) as usize
+    env_count("EMBEDBLAZE_THREADS", 1, 64).unwrap_or_else(|e| fatal(&e))
+}
+
+/// SIGTERM and SIGINT are blocked in every thread (call before any is started; they inherit the mask) and taken by
+/// one thread with sigwait: the first asks the server to stop, a second exits at once.
+fn watch_stop_signals() {
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        std::thread::spawn(move || loop {
+            let mut sig = 0;
+            if libc::sigwait(&set, &mut sig) != 0 {
+                continue;
+            }
+            if request_stop() {
+                log(format!("{{\"event\":\"stop_now\",\"signal\":{sig}}}"));
+                libc::_exit(1);
+            }
+            log(format!("{{\"event\":\"stopping\",\"signal\":{sig}}}"));
+        });
+    }
 }
 
 /// macOS keeps freed large blocks in a cache, read from MallocLargeCache when the process starts: over texts of varied
@@ -52,7 +90,7 @@ fn main() {
         None => {}
         Some("--help" | "-h") => return println!("{HELP}"),
         Some("--version" | "-V") => return println!("embedblaze {} {}", env!("CARGO_PKG_VERSION"), model_key()),
-        Some("--health") => std::process::exit(health()),
+        Some("--health" | "--healthcheck") => std::process::exit(health()),
         Some("--bench") => return bench(),
         Some("--memory-peak") => match std::fs::read_to_string("/sys/fs/cgroup/memory.peak") {
             Ok(s) => return print!("{}", s.trim()),
@@ -63,21 +101,32 @@ fn main() {
             std::process::exit(2)
         }
     }
-    // the token first: without one, nothing is loaded and nothing listens
+    watch_stop_signals(); // first: a SIGTERM from now on is a clean stop
+                          // the settings next: without a token, nothing is loaded and nothing listens
     let settings = Settings::from_env().unwrap_or_else(|e| fatal(&e));
+    let threads = threads();
     quiet_panics();
     let t = Instant::now();
-    let engine = Engine::load(&model_dir(), threads()).unwrap_or_else(|e| fatal(&e));
+    let engine = Engine::load(&model_dir(), threads).unwrap_or_else(|e| fatal(&e));
+    if stop_requested() {
+        std::process::exit(0); // stopped while loading
+    }
+    // bound only now: until the files are checked and loaded, /health can't answer, so nothing reports ready
     let listener = TcpListener::bind(bind()).unwrap_or_else(|e| fatal(&format!("EMBEDBLAZE_BIND {}: {e}", bind())));
     let addr = listener.local_addr().map(|a| a.to_string()).unwrap_or_default();
     log(format!(
         "{{\"event\":\"ready\",\"model\":\"{}\",\"listen\":\"{addr}\",\"threads\":{},\"load_ms\":{}}}",
         model_key(),
-        threads(),
+        threads,
         t.elapsed().as_millis()
     ));
-    if let Err(e) = Server::new(engine, settings).serve(listener) {
-        fatal(&e.to_string());
+    match Server::new(engine, settings).serve(listener) {
+        Ok(left) => {
+            log(format!("{{\"event\":\"stopped\",\"unfinished\":{left}}}"));
+            // _exit: no C++ static destructors in ONNX Runtime while a request it cut short may still be running
+            unsafe { libc::_exit(0) }
+        }
+        Err(e) => fatal(&e.to_string()),
     }
 }
 
@@ -106,9 +155,8 @@ fn peak_mib() -> u64 {
 
 /// Resident memory now, MiB (Linux: /proc; elsewhere: ps).
 fn rss_mib() -> u64 {
-    if let Ok(s) = std::fs::read_to_string("/proc/self/statm") {
-        let pages: u64 = s.split(' ').nth(1).and_then(|p| p.parse().ok()).unwrap_or(0);
-        return (pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64) >> 20;
+    if let Some(b) = rss_bytes() {
+        return b >> 20;
     }
     let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output();
     out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok()).unwrap_or(0) >> 10

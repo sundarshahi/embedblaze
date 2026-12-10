@@ -211,17 +211,25 @@ impl Engine {
 
     /// Mean-pooled, L2-normalized vectors, in input order.
     pub fn run(&self, ids: &[Vec<u32>]) -> Result<Vec<Vec<f32>>, String> {
-        let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        // the rows' pages leave the page cache after each text, so it never holds more than one text's (<= 2 MB)
-        let out =
-            ids.iter().map(|ids| self.forward(&mut session, ids).inspect(|_| drop_cache(&self.table.file))).collect();
-        drop(session);
+        let out = ids.iter().map(|ids| self.run_one(ids)).collect();
         trim();
         out
     }
 
+    /// One text's vector. The table rows' pages leave the page cache after each text, so it never holds more than
+    /// one text's (<= 2 MB).
+    pub fn run_one(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
+        let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        let v = self.forward(&mut session, ids);
+        drop_cache(&self.table.file);
+        v
+    }
+
     fn forward(&self, session: &mut Session, ids: &[u32]) -> Result<Vec<f32>, String> {
         let n = ids.len();
+        if n == 0 || n > tokenizer::MAX_IDS {
+            return Err(format!("{n} ids: 1 to {} expected", tokenizer::MAX_IDS));
+        }
         let mut words = vec![0f32; n * DIMS];
         let mut raw = [0u8; DIMS];
         for (id, row) in ids.iter().zip(words.chunks_exact_mut(DIMS)) {

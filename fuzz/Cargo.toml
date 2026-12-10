@@ -1,0 +1,30 @@
+[package]
+name = "embedblaze-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# load-dynamic: ONNX Runtime isn't linked; neither target runs the model
+embedblaze = { path = "..", default-features = false, features = ["load-dynamic"] }
+
+[[bin]]
+name = "tokenizer"
+path = "fuzz_targets/tokenizer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "http"
+path = "fuzz_targets/http.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

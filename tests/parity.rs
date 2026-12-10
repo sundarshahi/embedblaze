@@ -82,3 +82,23 @@ fn batch_equals_one_by_one() {
         assert!(cos > 0.9999, "{cos}");
     }
 }
+
+/// Texts the differential test (build/tokenizer_diff.py) once found ids differing on, with Hugging Face's ids.
+#[test]
+fn ids_match_hugging_face_on_found_cases() {
+    #[derive(serde::Deserialize)]
+    struct Found {
+        cases: Vec<Seen>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Seen {
+        text: String,
+        ids: Vec<u32>,
+    }
+    let tok = embedblaze::load_tokenizer(&model_dir()).unwrap();
+    let found: Found = serde_json::from_str(include_str!("fixtures/tokenizer_found.json")).unwrap();
+    assert!(!found.cases.is_empty());
+    for c in found.cases {
+        assert_eq!(tok.encode(&c.text), c.ids, "{:?}", c.text.chars().take(60).collect::<String>());
+    }
+}
