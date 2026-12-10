@@ -505,6 +505,7 @@ struct Cx {
     route: &'static str,
     kind: Option<Kind>,
     unread: bool, // bytes the client sent that weren't read: drained after the answer, so it isn't reset away
+    allow: &'static str, // a 405's Allow header: the methods of that path
     texts: usize,
     chars: usize,
     tokens: usize,
@@ -569,13 +570,22 @@ impl Server {
     fn connection(&self, mut sock: TcpStream) {
         let started = Instant::now();
         let _ = sock.set_nodelay(true);
-        let mut cx =
-            Cx { route: "-", kind: None, unread: false, texts: 0, chars: 0, tokens: 0, queue_ms: 0, infer_ms: 0 };
+        let mut cx = Cx {
+            route: "-",
+            kind: None,
+            unread: false,
+            allow: "",
+            texts: 0,
+            chars: 0,
+            tokens: 0,
+            queue_ms: 0,
+            infer_ms: 0,
+        };
         let res = guarded(|| self.request(&mut sock, &mut cx, started));
         if cx.route == "/v1/embed" {
             crate::trim(); // errors too: a refused 512 KB body's heap goes back as well
         }
-        let status = finish(&mut sock, res, cx.unread, Instant::now() + self.s.io_timeout);
+        let status = finish(&mut sock, res, cx.unread, cx.allow, Instant::now() + self.s.io_timeout);
         self.observe(&cx, status, started.elapsed());
         if !matches!(cx.route, "/health" | "/metrics") || status != 200 {
             log(format!(
@@ -626,7 +636,10 @@ impl Server {
                 return Ok(("text/plain; version=0.0.4", self.metrics.render(open)));
             }
             ("POST", "/v1/embed") => cx.route = "/v1/embed",
-            (_, "/health" | "/metrics" | "/v1/embed") => return Err(code(405, "method_not_allowed")),
+            (_, "/health" | "/metrics" | "/v1/embed") => {
+                cx.allow = if path == "/v1/embed" { "POST" } else { "GET" };
+                return Err(code(405, "method_not_allowed"));
+            }
             _ => return Err(code(404, "not_found")),
         }
         let length = embed_length(&head, &self.s.token)?;
@@ -707,7 +720,7 @@ fn guarded(handler: impl FnOnce() -> Result<Reply, Fail>) -> Result<Reply, Fail>
 }
 
 /// Writes the answer (by `until`), drains what the client sent and wasn't read, and returns the status to log.
-fn finish(sock: &mut TcpStream, res: Result<Reply, Fail>, unread: bool, until: Instant) -> u16 {
+fn finish(sock: &mut TcpStream, res: Result<Reply, Fail>, unread: bool, allow: &str, until: Instant) -> u16 {
     let (status, ctype, body) = match res {
         Ok((ctype, body)) => (200, ctype, body),
         Err(Fail::Gone) => return 499,
@@ -726,9 +739,9 @@ fn finish(sock: &mut TcpStream, res: Result<Reply, Fail>, unread: bool, until: I
         _ => "Internal Server Error",
     };
     let extra = match status {
-        401 => "WWW-Authenticate: Bearer\r\n",
-        405 => "Allow: GET, POST\r\n",
-        _ => "",
+        401 => "WWW-Authenticate: Bearer\r\n".to_string(),
+        405 => format!("Allow: {allow}\r\n"),
+        _ => String::new(),
     };
     let mut out = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
@@ -921,7 +934,7 @@ mod tests {
             let _turn = turns.take(false, far).unwrap();
             panic!("boom")
         });
-        assert_eq!(finish(&mut sock, res, false, far), 500);
+        assert_eq!(finish(&mut sock, res, false, "", far), 500);
         drop(sock);
         let mut got = String::new();
         client.read_to_string(&mut got).unwrap();

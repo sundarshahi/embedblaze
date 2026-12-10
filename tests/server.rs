@@ -138,8 +138,13 @@ fn body_limit_is_checked_before_reading() {
 
 #[test]
 fn unknown_routes_and_methods() {
-    assert_eq!(send(server(), b"GET /v1/embed HTTP/1.1\r\n\r\n").0, 405);
-    assert_eq!(send(server(), b"POST /metrics HTTP/1.1\r\n\r\n").0, 405);
+    // Allow names the methods of that path only (RFC 9110)
+    let (status, head, _) = send(server(), b"GET /v1/embed HTTP/1.1\r\n\r\n");
+    assert_eq!((status, head.contains("\r\nAllow: POST\r\n")), (405, true), "{head}");
+    let (status, head, _) = send(server(), b"POST /metrics HTTP/1.1\r\n\r\n");
+    assert_eq!((status, head.contains("\r\nAllow: GET\r\n")), (405, true), "{head}");
+    let (status, head, _) = send(server(), b"OPTIONS /health HTTP/1.1\r\n\r\n");
+    assert_eq!((status, head.contains("\r\nAllow: GET\r\n")), (405, true), "{head}");
     assert_eq!(send(server(), b"GET /nope HTTP/1.1\r\n\r\n").0, 404);
 }
 
