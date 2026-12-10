@@ -19,7 +19,7 @@
 # Base images are pinned by exact version and by the digest of their multi-arch index (in the FROM lines, where
 # Dependabot finds them).
 
-FROM --platform=$BUILDPLATFORM python:3.12.16-slim-trixie@sha256:8523d6abeb48ceae0b7240d30c5808fc26cb79c1a635bacdf19cf3baecfbec07 AS prepare
+FROM --platform=$BUILDPLATFORM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS prepare
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
 COPY build/requirements-prepare.txt build/prepare_model.py /build/
 RUN pip install --require-hashes --no-deps --only-binary=:all: -r /build/requirements-prepare.txt
@@ -36,11 +36,11 @@ FROM scratch AS models
 COPY --from=prepare /models/ /
 
 # ONNX Runtime as PyPI serves it, by SHA-256; the target arch's wheel is picked below.
-FROM --platform=$BUILDPLATFORM busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478 AS wheels-arm64
+FROM --platform=$BUILDPLATFORM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS wheels-arm64
 ADD --checksum=sha256:0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc \
     https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl /whl/ort.whl
 
-FROM --platform=$BUILDPLATFORM busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478 AS wheels-amd64
+FROM --platform=$BUILDPLATFORM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS wheels-amd64
 ADD --checksum=sha256:1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536 \
     https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl /whl/ort.whl
 
@@ -79,7 +79,7 @@ RUN set -eu; for d in "$CARGO_HOME"/registry/src/*/*/; do \
       done; \
     done > /third-party-crates.txt; grep -c '^==== ' /third-party-crates.txt
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS runtime
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
 # glibc malloc: two arenas, blocks of 1 MB or more mapped on their own (back to the kernel when freed), the heap
 # trimmed above 16 MB.
 ENV ORT_DYLIB_PATH=/opt/embedblaze/lib/libonnxruntime.so.1.31.1 ORT_DISABLE_TELEMETRY=1 \
