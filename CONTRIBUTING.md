@@ -16,7 +16,7 @@ default is what it is; please read it before changing behaviour.
 
 ## Set up
 
-Rust 1.88 or newer, on macOS or Linux, and Docker (or a Docker-compatible engine) to build the model files.
+Rust 1.92 or newer, on macOS or Linux, and Docker (or a Docker-compatible engine) to build the model files.
 
 ```sh
 git clone https://github.com/sundarshahi/embedblaze
@@ -29,7 +29,12 @@ cargo test --release
 The `models` stage downloads intfloat's fp32 model at a pinned revision, checks its SHA-256, builds the int8 files
 and checks them against the SHA-256s `src/lib.rs` pins. `cargo test --lib` needs no model files.
 
-To run it: `EMBEDBLAZE_TOKEN=$(openssl rand -hex 32) cargo run --release`.
+To run it:
+
+```sh
+export EMBEDBLAZE_TOKEN=$(openssl rand -hex 32)   # callers need the same value
+cargo run --release
+```
 
 ## Where things are
 
@@ -57,8 +62,9 @@ cargo test --release            # with EMBEDBLAZE_MODEL_DIR set
 - Keep changes small and focused; one pull request per change.
 - A bug fix comes with a test that fails without the fix.
 - **Vectors must not change** unless that is the point. The parity tests and `build/eval_retrieval.py`
-  (top-1 14/18, MRR 0.823) must give the same results. A change to the model files changes the model key; say so
-  in `CHANGELOG.md`, because users must re-embed.
+  (top-1 14/18, MRR 0.823) must give the same results. The model key is derived from body.onnx only, so if
+  embeddings.bin, tokenizer.json or the tokenizer's output change, change the key's prefix in `src/lib.rs` too, and
+  say so in `CHANGELOG.md`: users must re-embed.
 - A change to the tokenizer runs `build/tokenizer_diff.py` (see its header) with 100,000 texts: zero differences.
 - An API change updates `docs/api.md` and `docs/openapi.yaml` (a unit test checks every error code is in it).
 - A claim about memory or speed comes with the command that measured it, ideally `build/loadtest.py` in a
@@ -76,10 +82,12 @@ When a target fails, fix the cause and add the input as a unit test.
 
 ## Releasing (maintainers)
 
-1. Update the version in `Cargo.toml`, `docs/openapi.yaml` and the image tags in `docs/` and `examples/`; move the
-   `CHANGELOG.md` entries under it.
-2. Commit, then tag: `git tag -a v0.3.0 -m v0.3.0 && git push origin v0.3.0`.
-3. The [release workflow](.github/workflows/release.yml) checks the tag against `Cargo.toml`, builds and pushes
+1. Update the version in `Cargo.toml` (then `cargo check` and `cd fuzz && cargo check` to update both
+   `Cargo.lock`s), `docs/openapi.yaml` and the image tags in `docs/` and `examples/`; move the `CHANGELOG.md`
+   entries under it.
+2. Push the commit to `main` and wait for CI: the release workflow refuses a commit without a green CI run.
+   Then tag: `git tag -a v0.3.0 -m v0.3.0 && git push origin v0.3.0`.
+3. Approve the `release` environment if it asks. The [release workflow](.github/workflows/release.yml) checks the tag against `Cargo.toml`, builds and pushes
    the image for linux/amd64 and linux/arm64, signs it, attests provenance and SBOMs, and publishes the GitHub
    release with the CHANGELOG section as notes.
 

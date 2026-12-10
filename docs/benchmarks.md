@@ -48,7 +48,7 @@ Every number in these docs comes from one of two runs, both on the same machine 
 | during: peak | 114 MiB | 121 MiB |
 | max: batch p50 / peak | 75.1 s / 117 MiB | 81.0 s / 120 MiB |
 | retrieval: top-1 / MRR | 14/18 / 0.823 | 14/18 / 0.823 (the same ranks for every query) |
-| image | 178.7 MB | 178.8 MB (178.4 MB before the licence files were added) |
+| image | 178.7 MB | 179.2 MB (178.4 MB before the licence files were added) |
 | server binary in the image | 1,116,400 B | 856,936 B |
 
 The start-up gain is SHA-256: sha2 0.10 ran in software on arm64, 0.11 uses the CPU's SHA2 instructions. On a
@@ -69,6 +69,10 @@ order 0.2.0, 0.3.0, 0.3.0, 0.2.0:
 | one query, p50 / p95 | 6.0 / 10.6 ms, 5.5 / 6.8 ms | 5.6 / 7.0 ms, 5.5 / 6.7 ms |
 | 32 passages of ~300 tokens, p50 | 5.45 s, 5.19 s | 5.29 s, 5.23 s |
 | peak after 64 × 512 tokens | 107, 109 MiB | 110, 108 MiB |
+
+The final 0.3.0 image (licence files added, body.onnx hashed before it is loaded), measured again: start to ready
+402–437 ms over 8 starts (median 420), `load_ms` 326–362, idle peak 88–89 MiB, during: query p50 / p95 90 / 257 ms
+with peak 112 MiB, retrieval 14/18 / 0.823, and vectors byte-for-byte those of 0.2.0.
 
 ### Release profile
 

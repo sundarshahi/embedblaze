@@ -58,7 +58,7 @@ In a Linux container with 2 vCPUs (arm64), `--memory 192m`, read-only, one engin
 | start to ready | ~0.4 s |
 | memory after start / peak under load | ~90 MiB / 113–123 MiB |
 | one query, model time | ~6 ms |
-| query p50 / p95 while a backfill runs | 94 / 250 ms |
+| query p50 / p95 while a backfill runs | 93 / 250 ms |
 | backfill, 32 passages of 10–400 words | ~5 s a batch |
 | image | 179 MB (model files 141 MB of it) |
 | retrieval check (18 queries, 7 languages) | top-1 14/18, MRR 0.823 |

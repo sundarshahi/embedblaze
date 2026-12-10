@@ -10,7 +10,7 @@ token. The texts it sends may be private (customer documents, support tickets), 
 | Who | What they can do |
 |---|---|
 | a caller with the token | embed texts: spend CPU, within the queue bounds below |
-| anyone who can reach the port, without the token | read `/health` and `/metrics`, hold connection slots for up to 5 s each, nothing else |
+| anyone who can reach the port, without the token | read `/health` and `/metrics`, hold connection slots for up to about 7 s each, nothing else |
 | anyone else | nothing: the port is not reachable |
 
 ### What it defends
@@ -33,9 +33,11 @@ token. The texts it sends may be private (customer documents, support tickets), 
   characters are tested and answered 4xx or embedded, never a crash. The HTTP, JSON and tokenizer parsers are fuzzed
   (cargo-fuzz, AddressSanitizer). A panic while answering is a 500 and the process serves on.
 - **The model can't be swapped.** The three model files are pinned by SHA-256 in the binary and checked at every
-  start; a changed file stops the start.
+  start; a changed file stops the start. body.onnx is hashed before ONNX Runtime parses it, and on Linux loaded
+  from the same open file, so a file swapped in after the check is not loaded.
 - **A small, locked-down container.** Distroless (no shell, no package manager), non-root (uid 10001), runs with
-  `--read-only --cap-drop ALL --security-opt no-new-privileges` and needs no network of its own.
+  `--read-only --cap-drop ALL --security-opt no-new-privileges` and needs no network of its own. Licences and
+  notices of everything it ships are in `/opt/embedblaze/licenses`.
 - **Supply chain.** Base images pinned by digest; the model, tokenizer and ONNX Runtime downloads pinned by SHA-256;
   Python build tools pinned by hash; crates pinned by `Cargo.lock` and checked by `cargo deny` and `cargo audit`
   in CI; every GitHub Action pinned by commit. Release images are signed and carry build provenance and an SBOM
@@ -44,7 +46,8 @@ token. The texts it sends may be private (customer documents, support tickets), 
 ### What it does not defend
 
 - **Connections before the token.** A connection takes a slot before its head (and so its token) is read, and keeps
-  it up to `EMBEDBLAZE_HEADER_TIMEOUT_S` (5 s). Someone who can reach the port can keep all slots full by trickling
+  it up to `EMBEDBLAZE_HEADER_TIMEOUT_S` (5 s), plus up to 2 s to read and drop what it sent after it is
+  answered (so the answer isn't lost to a reset). Someone who can reach the port can keep all slots full by trickling
   heads; callers then get 503 and fall back. Nothing crashes or grows. Every HTTP server that authenticates in HTTP
   has this; the defence is the network. **Publish the port on a private address only, to the callers.**
 - **`/health` and `/metrics` need no token.** They reveal the model key, the version and traffic counts, never

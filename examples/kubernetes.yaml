@@ -42,8 +42,9 @@ spec:
           readinessProbe:
             httpGet: {path: /health, port: http}
             periodSeconds: 5
+          # the port accepts connections: /health answers 503 while every slot is taken, which is overload, not death
           livenessProbe:
-            httpGet: {path: /health, port: http}
+            tcpSocket: {port: http}
             initialDelaySeconds: 30
             periodSeconds: 30
             failureThreshold: 3

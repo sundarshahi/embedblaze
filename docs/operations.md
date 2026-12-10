@@ -25,13 +25,13 @@ Seconds are 0.001 to 86,400; counts are whole numbers. A value that isn't UTF-8 
 | | |
 |---|---|
 | `embedblaze` | serve until SIGTERM or SIGINT |
-| `embedblaze --health` (or `--healthcheck`) | exit 0 if `GET /health` on this machine, on `EMBEDBLAZE_BIND`'s port, answers 200; else 1. The image's `HEALTHCHECK` (distroless has no shell or curl) |
+| `embedblaze --health` (or `--healthcheck`) | exit 0 if `GET /health` on `EMBEDBLAZE_BIND` (its loopback when that is `0.0.0.0` or `::`) answers 200; else 1. The image's `HEALTHCHECK` (distroless has no shell or curl) |
 | `embedblaze --bench` | load the model and time it; prints one JSON line |
 | `embedblaze --memory-peak` | this container's cgroup v2 memory peak, in bytes |
 | `embedblaze --version`, `--help` | |
 
 Exit codes: **0** stopped by a signal, or a flag succeeded; **1** a setting, a model file, the port, or `--health`
-failed; **2** an unknown argument.
+failed, or a second stop signal; **2** an unknown argument.
 
 ## Health and readiness
 
@@ -47,7 +47,8 @@ caller sees), and after SIGTERM (the port is closed). Start-up takes about a sec
 
 On SIGTERM (`docker stop`, Kubernetes) or SIGINT the server closes its port at once, so new connections are refused
 and callers fall back, answers the requests it already has, and exits 0 when they are done or after
-`EMBEDBLAZE_SHUTDOWN_S` (20 s). Requests still running then are closed unanswered. A second signal exits at once.
+`EMBEDBLAZE_SHUTDOWN_S` (20 s). Requests still running then are closed unanswered. A second signal exits at once,
+with status 1.
 
 Give the container a stop timeout above `EMBEDBLAZE_SHUTDOWN_S` (Docker: `--stop-timeout 25`, default 10;
 Kubernetes: `terminationGracePeriodSeconds: 25`, default 30). The largest request (64 texts of 512 tokens) takes
@@ -135,11 +136,23 @@ orchestrators, and a crash is handled by `--restart`.
 
 ### Docker Compose
 
-[examples/compose.yaml](../examples/compose.yaml): only the application's network reaches it, no port is
-published.
+[examples/compose.yaml](../examples/compose.yaml): no port is published; only containers on the `embedblaze`
+network reach it, at `http://embedblaze:8869`.
 
 ```sh
-EMBEDBLAZE_TOKEN=$(openssl rand -hex 32) docker compose -f examples/compose.yaml up -d
+export EMBEDBLAZE_TOKEN=$(openssl rand -hex 32)   # give the application the same value
+docker compose -f examples/compose.yaml up -d
+```
+
+The application, in its own Compose file, joins that network:
+
+```yaml
+services:
+  app:
+    networks: [embedblaze]
+networks:
+  embedblaze:
+    external: true
 ```
 
 ### Kamal
@@ -176,5 +189,6 @@ kubectl create secret generic embedblaze --from-literal=token="$(openssl rand -h
 kubectl apply -f examples/kubernetes.yaml
 ```
 
-The probes use `/health` (any 200 means ready); requests and limits are both 192Mi, so it is never the first
-pod evicted and can't swap.
+Readiness uses `/health` (any 200 means ready). Liveness only checks that the port accepts connections: `/health`
+answers 503 while every connection slot is taken, and an overload should take the pod out of the Service, not
+restart it. Requests and limits are equal (192Mi, 1 CPU), so it is never the first pod evicted and can't swap.

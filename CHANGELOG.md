@@ -8,7 +8,7 @@ Documentation, open-source project files, release signing and a faster start. Th
 - **Starts in half the time.** sha2 0.11 uses the CPU's SHA-256 instructions on arm64 too (0.10 needed a feature
   for that), and every start checks the model files' SHA-256. In the container, start to ready went from 0.89 s
   to 0.42 s (median of 7 starts; loading 0.80 s to 0.34 s). x86-64 used SHA-NI already. Vectors are byte-for-byte
-  the same. MSRV 1.85 to 1.88.
+  the same.
 - **Smaller binary.** `strip = true` in the release profile: 1.12 MB to 0.86 MB. `panic = "abort"` was measured
   (65 KB less) and rejected: a panic while answering must stay a 500, not end the process.
 - **Docs.** A short README; `docs/` for the API (with an OpenAPI 3.1 description, validated in CI, and a unit test
@@ -22,9 +22,18 @@ Documentation, open-source project files, release signing and a faster start. Th
   where a job needs it; OpenSSF Scorecard and CodeQL (Rust and the workflows); actionlint in CI; Dependabot for
   crates, actions and base images, weekly and grouped. Base images moved into the `FROM` lines so Dependabot can
   update them.
+- **Licences in the image**, in `/opt/embedblaze/licenses`: this project's LICENSE and NOTICE, ONNX Runtime's
+  licence and third-party notices, and the licence texts of every crate compiled into the binary.
 - **Fixed:** a 405 answer's `Allow` header said `GET, POST` on every path; it now names the path's own method
   (`POST` for `/v1/embed`, `GET` for the others). Found by Schemathesis against the new OpenAPI description, which
   now runs in CI against the image.
+- **Model files are checked before they are parsed.** body.onnx was hashed after ONNX Runtime had loaded it (a
+  mismatch never ran, but a hostile file reached ONNX Runtime's parser); it is now hashed first and, on Linux,
+  loaded from the same open file. Errors for a missing file name the full path.
+- **`--health`** connects to the address in `EMBEDBLAZE_BIND` (its loopback when that is `0.0.0.0` or `::`), so it
+  works for IPv6 and non-loopback binds; a bind that doesn't parse now fails instead of trying port 8869.
+- The 503 `busy` answer carries `X-Content-Type-Options: nosniff` like every other; `--memory-peak` ends its line.
+- **MSRV corrected to 1.92**: ort 2.0.0-rc.15 needs it (the 1.85 in 0.2.0 was wrong). CI now builds with it.
 - SECURITY.md (private reporting through GitHub), CONTRIBUTING.md, CODE_OF_CONDUCT.md (Contributor Covenant 2.1),
   issue and pull request templates; Cargo.toml metadata.
 

@@ -1,6 +1,7 @@
-# embedblaze beside an application, reachable only on the "backend" network: no port is published.
-#   EMBEDBLAZE_TOKEN=$(openssl rand -hex 32) docker compose -f examples/compose.yaml up -d
-# The application joins "backend" and calls http://embedblaze:8869 with the same token.
+# embedblaze beside an application, reachable only on the "embedblaze" network: no port is published.
+#   export EMBEDBLAZE_TOKEN=$(openssl rand -hex 32)   # give the application the same value
+#   docker compose -f examples/compose.yaml up -d
+# The application joins the network (external: true) and calls http://embedblaze:8869.
 services:
   embedblaze:
     image: ${EMBEDBLAZE_IMAGE:-ghcr.io/sundarshahi/embedblaze:0.3.0}
@@ -15,7 +16,8 @@ services:
     memswap_limit: 192m
     cpus: 1
     stop_grace_period: 25s
-    networks: [backend]
+    networks: [embedblaze]
 
 networks:
-  backend: {}
+  embedblaze:
+    name: embedblaze
