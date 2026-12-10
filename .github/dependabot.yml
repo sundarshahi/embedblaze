@@ -26,3 +26,8 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    ignore:
+      # the model-prep stage: build/requirements-prepare.txt is compiled for Python 3.12 (hashes, cp312 wheels);
+      # a new Python minor needs that file recompiled, by hand
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
