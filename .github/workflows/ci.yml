@@ -1,8 +1,8 @@
 name: CI
 
-# lint:  rustfmt, clippy (-D warnings) on both feature sets, unit tests, cargo deny (licences, advisories, sources)
-#        and cargo audit, all in the Dockerfile's pinned Rust image; actionlint on the workflows; the OpenAPI
-#        description validated.
+# lint:  gitleaks over the history; rustfmt, clippy (-D warnings) on both feature sets, unit tests, a build with
+#        the MSRV, cargo deny (licences, advisories, sources) and cargo audit, all in the Dockerfile's pinned Rust
+#        image; actionlint on the workflows; the OpenAPI description validated.
 # test:  the model files and ONNX Runtime built by the Dockerfile's `models` and `ort` stages (pinned downloads,
 #        checked by SHA-256), then every test in the pinned Rust image against that same ONNX Runtime: tokenizer ids
 #        vs Hugging Face, vectors vs fp32 e5-small, the HTTP contract, hostile input, SIGTERM. Then each fuzz target
@@ -25,6 +25,11 @@ concurrency:
 permissions:
   contents: read
 
+# bash -eo pipefail: a failing command on the left of a pipe fails the step
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -33,6 +38,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0   # gitleaks reads the whole history
+      - name: gitleaks (history and tree)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --no-banner --redact
       - name: actionlint
         run: |
           docker run --rm -v "$PWD:/repo:ro" -w /repo \
@@ -51,6 +62,8 @@ jobs:
               cargo clippy --locked --all-targets -- -D warnings
               cargo clippy --locked --all-targets --no-default-features --features load-dynamic -- -D warnings
               cargo test --locked --lib --no-default-features --features load-dynamic
+              rustup toolchain install "$(sed -n "s/^rust-version = \"\(.*\)\"$/\1/p" Cargo.toml)" --profile minimal
+              cargo "+$(sed -n "s/^rust-version = \"\(.*\)\"$/\1/p" Cargo.toml)" check --locked --all-targets
               apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null  # cargo deny fetches with git
               cargo install --locked --root /tmp/tools cargo-deny@0.22.3 cargo-audit@0.23.0
               /tmp/tools/bin/cargo-deny --all-features check
@@ -74,7 +87,7 @@ jobs:
             "$(sed -n 's/^FROM .* \(rust:[^ ]*\) AS build$/\1/p' Dockerfile)" \
             cargo test --locked --release --no-default-features --features load-dynamic -- --nocapture 2>&1 | tee test.log
           grep 'cosine vs fp32' test.log
-          grep -E '^test result: ok' test.log
+          ! grep -q 'test result: FAILED' test.log
       - name: Fuzz, one minute per target
         env:
           EMBEDBLAZE_MODEL_DIR: ${{ github.workspace }}/ci/models

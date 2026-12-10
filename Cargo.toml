@@ -2,7 +2,7 @@
 name = "embedblaze"
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.92"
 license = "Apache-2.0"
 description = "Small self-hosted text-embedding server: multilingual-e5-small (int8) on ONNX Runtime, CPU only, ~100 MB of memory"
 repository = "https://github.com/sundarshahi/embedblaze"
@@ -25,7 +25,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 # The grapheme rules must be Hugging Face tokenizers' (0.23.x ships 1.13.3): 1.14's Unicode 18 conjunct rule splits
 # "NBSP + virama + consonant" differently, and the ids then differ (found by build/tokenizer_diff.py).
 unicode-segmentation = "=1.13.3"
-# 0.11 uses the CPU's SHA-256 instructions on arm64 too (0.10 needed a feature): start-up 0.8 s -> 0.35 s.
+# 0.11 uses the CPU's SHA-256 instructions on arm64 too (0.10 needed a feature): load 0.80 s -> 0.34 s.
 sha2 = "0.11"
 libc = "0.2"
 
