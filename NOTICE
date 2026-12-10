@@ -1,0 +1,27 @@
+embedblaze
+Licensed under the Apache License, Version 2.0 (LICENSE).
+
+The model, the tokenizer behaviour and the runtime come from the projects below. Their files are not in this
+repository: the Dockerfile downloads them, pinned by commit or version and by SHA-256.
+
+multilingual-e5-small (MIT)
+  Copyright (c) 2023 intfloat (Liang Wang et al.). https://huggingface.co/intfloat/multilingual-e5-small
+  The weights and tokenizer.json at revision 614241f6. build/prepare_model.py rebuilds them as body.onnx (int8)
+  and embeddings.bin; those files are derived from the model and stay under its MIT licence.
+  Text Embeddings by Weakly-Supervised Contrastive Pre-training, Wang et al., 2022; Multilingual E5 Text
+  Embeddings: A Technical Report, Wang et al., 2024.
+
+XLM-RoBERTa's SentencePiece vocabulary (MIT, via the model above) and Hugging Face tokenizers (Apache License 2.0)
+  Copyright (c) Facebook, Inc. and its affiliates; Copyright (c) The Hugging Face team.
+  https://github.com/huggingface/tokenizers
+  src/tokenizer.rs reproduces the ids tokenizers 0.23 and transformers 5 give for this tokenizer.json (the
+  precompiled normalizer, Metaspace, Unigram Viterbi). No code from them is included.
+
+ONNX Runtime (MIT)
+  Copyright (c) Microsoft Corporation. https://github.com/microsoft/onnxruntime
+  Linked (download-binaries) or loaded at run time (load-dynamic, and the Docker image), not included in the source.
+
+ort (MIT or Apache License 2.0)
+  Copyright (c) pyke.io. https://github.com/pykeio/ort
+  The Rust bindings to ONNX Runtime. Every Rust dependency and its licence is listed in Cargo.lock; deny.toml lists
+  the licences allowed.

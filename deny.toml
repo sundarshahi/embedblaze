@@ -1,0 +1,31 @@
+# cargo deny check: advisories (RustSec), licences, banned sources. Run in CI (.github/workflows/ci.yml).
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "Apache-2.0",
+  "MIT",
+  "MIT-0",
+  "ISC",
+  "BSD-3-Clause",
+  "Unicode-3.0",
+  "Unlicense",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0", # webpki-roots, only in the build-time download of ONNX Runtime (download-binaries)
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,12 +1,15 @@
 name: CI
 
-# lint:  rustfmt, clippy (-D warnings) on both feature sets and the unit tests, in the Dockerfile's pinned Rust image.
-#        The unit tests load no model, so they build with load-dynamic (the slim image has no libstdc++ to link ORT).
-# test:  the model files built by the Dockerfile's `models` stage (pinned downloads, outputs checked by SHA-256),
-#        then every test on the runner: tokenizer ids vs Hugging Face, vectors vs fp32 e5-small (cosine >= 0.99),
-#        and the HTTP contract (auth, limits, error codes, order, normalization, busy, no text in logs).
-# image: builds the linux/amd64 image (no push, no login) and runs it the way production does: read-only, no
-#        capabilities, no network, 192 MB memory limit; refuses to start without a token; answers a request.
+# lint:  rustfmt, clippy (-D warnings) on both feature sets, unit tests, cargo deny (licences, advisories, sources)
+#        and cargo audit, all in the Dockerfile's pinned Rust image.
+# test:  the model files and ONNX Runtime built by the Dockerfile's `models` and `ort` stages (pinned downloads,
+#        checked by SHA-256), then every test in the pinned Rust image against that same ONNX Runtime: tokenizer ids
+#        vs Hugging Face, vectors vs fp32 e5-small, the HTTP contract, hostile input, SIGTERM. Then each fuzz target
+#        for a minute (cargo-fuzz, nightly).
+# image: builds the image (no push, no login) and runs it the way production does: read-only, no capabilities,
+#        192 MB memory limit. Refuses to start without a token; Docker's HEALTHCHECK turns healthy; answers a
+#        64-text batch under 160 MiB peak; `docker stop` lets a request in flight finish and exits 0. SBOM (syft,
+#        CycloneDX) of the source tree, kept as an artifact.
 on:
   pull_request:
   push:
@@ -22,13 +25,13 @@ permissions:
 
 jobs:
   lint:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: fmt, clippy, unit tests
+      - name: fmt, clippy, unit tests, cargo deny, cargo audit
         run: |
           docker run --rm -v "$PWD:/src:ro" -e CARGO_TARGET_DIR=/tmp/t -w /src \
             "$(sed -n 's/^ARG RUST_IMAGE=//p' Dockerfile)" sh -euc '
@@ -36,49 +39,82 @@ jobs:
               cargo fmt --check
               cargo clippy --locked --all-targets -- -D warnings
               cargo clippy --locked --all-targets --no-default-features --features load-dynamic -- -D warnings
-              cargo test --locked --lib --no-default-features --features load-dynamic'
+              cargo test --locked --lib --no-default-features --features load-dynamic
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null  # cargo deny fetches with git
+              cargo install --locked --root /tmp/tools cargo-deny@0.22.3 cargo-audit@0.23.0
+              /tmp/tools/bin/cargo-deny --all-features check
+              /tmp/tools/bin/cargo-audit audit --deny warnings'
 
   test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Model files (Dockerfile stage `models`)
-        run: docker build --progress plain --target models --output type=local,dest=models .
-      - name: Tests, parity included
-        env:
-          EMBEDBLAZE_MODEL_DIR: ${{ github.workspace }}/models
-        run: |
-          rustup toolchain install "$(sed -n 's/^ARG RUST_IMAGE=rust:\([0-9.]*\)-.*/\1/p' Dockerfile)" --profile minimal
-          rustup default "$(sed -n 's/^ARG RUST_IMAGE=rust:\([0-9.]*\)-.*/\1/p' Dockerfile)"
-          cargo test --locked --release -- --nocapture 2>&1 | tee test.log
-          grep 'cosine vs fp32' test.log
-
-  image:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Model files and ONNX Runtime (Dockerfile stages `models` and `ort`)
+        run: |
+          docker buildx build --progress plain --target models --output type=local,dest=ci/models .
+          docker buildx build --progress plain --target ort --output type=local,dest=ci/ort .
+      - name: Tests, parity included
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/tmp/t \
+            -e EMBEDBLAZE_MODEL_DIR=/src/ci/models -e ORT_DYLIB_PATH=/src/ci/ort/libonnxruntime.so.1.31.1 \
+            "$(sed -n 's/^ARG RUST_IMAGE=//p' Dockerfile)" \
+            cargo test --locked --release --no-default-features --features load-dynamic -- --nocapture 2>&1 | tee test.log
+          grep 'cosine vs fp32' test.log
+          grep -E '^test result: ok' test.log
+      - name: Fuzz, one minute per target
+        env:
+          EMBEDBLAZE_MODEL_DIR: ${{ github.workspace }}/ci/models
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install --locked cargo-fuzz@0.13.2
+          for t in tokenizer http; do
+            cargo +nightly fuzz run -O "$t" -- -max_total_time=60 -max_len=16384 -timeout=10
+          done
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Build the image (no push, no login)
         run: docker build --progress plain -t embedblaze:ci .
-      - name: Contract check
+      - name: Contract, health, memory and stop checks
         run: |
           set -eu
           run() { docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges --memory 192m --memory-swap 192m "$@" embedblaze:ci; }
           # no token: exits 1 at once, nothing served
           id=$(run); sleep 3; [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 1 ]; docker rm "$id"
           TOKEN=$(openssl rand -hex 32)
-          id=$(run -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN")
-          for i in $(seq 60); do curl -sf localhost:8869/health && break; sleep 1; done
+          id=$(run --health-interval 2s --health-start-period 30s -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN")
+          for i in $(seq 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] && break; sleep 1; done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ]
           [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8869/v1/embed -d '{}')" = 401 ]
           body=$(python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["बिदा कसरी लिने? " * 120] * 64}, ensure_ascii=False))')
           curl -sf -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$body" localhost:8869/v1/embed \
             | python3 -c 'import json, sys; a = json.load(sys.stdin); assert a["dims"] == 384 and len(a["vectors"]) == 64'
+          curl -sf localhost:8869/metrics | grep '^embedblaze_requests_total{route="/v1/embed",status="200"} 1$'
           peak=$(docker exec "$id" /opt/embedblaze/embedblaze --memory-peak)
           echo "memory peak: $((peak >> 20)) MiB"; [ "$peak" -lt $((160 << 20)) ]
           [ "$(docker inspect -f '{{.State.OOMKilled}}' "$id")" = false ]
-          docker logs "$id" 2>&1 | tail -3
+          # docker stop (SIGTERM) while a batch runs: the batch is answered, then exit 0
+          small=$(python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["leave policy " * 100] * 8}))')
+          curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -d "$small" localhost:8869/v1/embed > stop.code &
+          sleep 0.5; docker stop -t 30 "$id"; wait
+          [ "$(cat stop.code)" = 200 ]
+          [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ]
+          docker logs "$id" 2>&1 | tail -3 | grep '"event":"stopped","unfinished":0'
+      - name: SBOM (CycloneDX, from Cargo.lock and the build tools' pinned requirements)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" \
+            anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a \
+            dir:/src -o cyclonedx-json > sbom.cdx.json
+          python3 -c 'import json; d = json.load(open("sbom.cdx.json")); print(len(d["components"]), "components")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json

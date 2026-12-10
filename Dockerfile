@@ -4,6 +4,7 @@
 #   docker build -t embedblaze .
 #   docker buildx build --platform linux/arm64 -t embedblaze .
 #   docker build --target models --output type=local,dest=models .     # the three model files (tests, local runs)
+#   docker build --target ort --output type=local,dest=ort .            # the image's libonnxruntime (CI tests)
 #
 # Stages (models, libs and build run on the BUILD machine's own arch: nothing compiles under emulation):
 #   models   downloads intfloat/multilingual-e5-small's fp32 ONNX export and tokenizer at a pinned revision, checks
@@ -49,6 +50,9 @@ FROM wheels-${TARGETARCH} AS libs
 WORKDIR /x
 RUN --network=none set -eu; mkdir -p /libs; \
     unzip -q /whl/ort.whl onnxruntime/capi/libonnxruntime.so.1.31.1; mv onnxruntime/capi/libonnxruntime.so.1.31.1 /libs/
+
+FROM scratch AS ort
+COPY --from=libs /libs/ /
 
 FROM --platform=$BUILDPLATFORM ${RUST_IMAGE} AS build
 ARG TARGETARCH

@@ -1,0 +1,11 @@
+# gitleaks: the default rules, minus two false positives.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "SHA-256 pins of the model files: public checksums, not secrets"
+regexes = ['''^[0-9a-f]{64}$''']
+
+[[allowlists]]
+description = "fuzz corpora (generated, not committed)"
+paths = ['''fuzz/corpus/''']

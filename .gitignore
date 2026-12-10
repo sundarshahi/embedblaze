@@ -1,2 +1,5 @@
 target/
 models/
+ci/
+test.log
+sbom.cdx.json
