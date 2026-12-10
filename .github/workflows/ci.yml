@@ -1,15 +1,17 @@
 name: CI
 
 # lint:  rustfmt, clippy (-D warnings) on both feature sets, unit tests, cargo deny (licences, advisories, sources)
-#        and cargo audit, all in the Dockerfile's pinned Rust image.
+#        and cargo audit, all in the Dockerfile's pinned Rust image; actionlint on the workflows; the OpenAPI
+#        description validated.
 # test:  the model files and ONNX Runtime built by the Dockerfile's `models` and `ort` stages (pinned downloads,
 #        checked by SHA-256), then every test in the pinned Rust image against that same ONNX Runtime: tokenizer ids
 #        vs Hugging Face, vectors vs fp32 e5-small, the HTTP contract, hostile input, SIGTERM. Then each fuzz target
 #        for a minute (cargo-fuzz, nightly).
 # image: builds the image (no push, no login) and runs it the way production does: read-only, no capabilities,
 #        192 MB memory limit. Refuses to start without a token; Docker's HEALTHCHECK turns healthy; answers a
-#        64-text batch under 160 MiB peak; `docker stop` lets a request in flight finish and exits 0. SBOM (syft,
-#        CycloneDX) of the source tree, kept as an artifact.
+#        64-text batch under 160 MiB peak; the client examples work; Schemathesis finds no
+#        difference from docs/openapi.yaml; `docker stop` lets a request in flight finish
+#        and exits 0. SBOM (syft, CycloneDX) of the source tree, kept as an artifact.
 on:
   pull_request:
   push:
@@ -28,9 +30,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: OpenAPI description
+        run: |
+          docker run --rm -v "$PWD/docs:/docs:ro" \
+            pythonopenapi/openapi-spec-validator:0.8.2@sha256:0477644a508747f8b2633fa2c50e492ed6be97fad07a76fd8a0a00469837a1b7 \
+            /docs/openapi.yaml
       - name: fmt, clippy, unit tests, cargo deny, cargo audit
         run: |
           docker run --rm -v "$PWD:/src:ro" -e CARGO_TARGET_DIR=/tmp/t -w /src \
@@ -49,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Model files and ONNX Runtime (Dockerfile stages `models` and `ort`)
@@ -78,12 +89,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build the image (no push, no login)
         run: docker build --progress plain -t embedblaze:ci .
-      - name: Contract, health, memory and stop checks
+      - name: Contract, health, memory, examples and stop checks
         run: |
           set -eu
           run() { docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges --memory 192m --memory-swap 192m "$@" embedblaze:ci; }
@@ -91,7 +102,7 @@ jobs:
           id=$(run); sleep 3; [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 1 ]; docker rm "$id"
           TOKEN=$(openssl rand -hex 32)
           id=$(run --health-interval 2s --health-start-period 30s -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN")
-          for i in $(seq 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] && break; sleep 1; done
+          for _ in $(seq 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] && break; sleep 1; done
           [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ]
           [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8869/v1/embed -d '{}')" = 401 ]
           python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["बिदा कसरी लिने? " * 120] * 64}, ensure_ascii=False))' > body.json
@@ -101,6 +112,15 @@ jobs:
           peak=$(docker exec "$id" /opt/embedblaze/embedblaze --memory-peak)
           echo "memory peak: $((peak >> 20)) MiB"; [ "$peak" -lt $((160 << 20)) ]
           [ "$(docker inspect -f '{{.State.OOMKilled}}' "$id")" = false ]
+          # the client examples, as documented
+          export EMBEDBLAZE_TOKEN="$TOKEN"
+          examples/curl.sh | grep '"vectors":\[\['
+          python3 examples/client.py | head -1 | grep -i password
+          ruby examples/client.rb | head -1 | grep -i password
+          # the server against docs/openapi.yaml: generated valid and invalid requests, every Schemathesis check
+          docker run --rm --network host -v "$PWD/docs:/docs:ro" \
+            schemathesis/schemathesis:4.35.3@sha256:2ecd870f728df128546c8515c75f37060879ba998c19913a5fd1fdfe631ae3b5 \
+            run /docs/openapi.yaml --url http://127.0.0.1:8869 -H "Authorization: Bearer $TOKEN" --max-examples 60 --checks all
           # docker stop (SIGTERM) while a batch runs: the batch is answered, then exit 0
           small=$(python3 -c 'import json; print(json.dumps({"kind": "passage", "texts": ["leave policy " * 100] * 8}))')
           curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -d "$small" localhost:8869/v1/embed > stop.code &
@@ -108,13 +128,15 @@ jobs:
           [ "$(cat stop.code)" = 200 ]
           [ "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0 ]
           docker logs "$id" 2>&1 | tail -3 | grep '"event":"stopped","unfinished":0'
+      - name: Compose example parses
+        run: EMBEDBLAZE_TOKEN=x docker compose -f examples/compose.yaml config -q
       - name: SBOM (CycloneDX, from Cargo.lock and the build tools' pinned requirements)
         run: |
           docker run --rm -v "$PWD:/src:ro" \
             anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a \
             dir:/src -o cyclonedx-json > sbom.cdx.json
           python3 -c 'import json; d = json.load(open("sbom.cdx.json")); print(len(d["components"]), "components")'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: sbom.cdx.json
