@@ -72,6 +72,12 @@ COPY Cargo.toml Cargo.lock build.rs ./
 COPY src src
 RUN cargo build --release --locked --no-default-features --features load-dynamic --bin embedblaze \
       --target "$(cat /target)" && cp "target/$(cat /target)/release/embedblaze" /embedblaze
+# The licence texts of every crate the build used (they are compiled into the binary).
+RUN set -eu; for d in "$CARGO_HOME"/registry/src/*/*/; do \
+      for f in "$d"LICENSE* "$d"LICENCE* "$d"COPYING* "$d"NOTICE*; do \
+        [ -f "$f" ] && printf '\n==== %s %s ====\n\n' "$(basename "$d")" "$(basename "$f")" && cat "$f"; \
+      done; \
+    done > /third-party-crates.txt; grep -c '^==== ' /third-party-crates.txt
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS runtime
 # glibc malloc: two arenas, blocks of 1 MB or more mapped on their own (back to the kernel when freed), the heap
@@ -82,7 +88,8 @@ ENV ORT_DYLIB_PATH=/opt/embedblaze/lib/libonnxruntime.so.1.31.1 ORT_DISABLE_TELE
 COPY --from=prepare --chmod=0555 /models/ /opt/embedblaze/models/
 COPY --from=libs --chmod=0555 /libs/ /opt/embedblaze/lib/
 COPY --from=build --chmod=0555 /embedblaze /opt/embedblaze/embedblaze
-COPY --from=libs --chmod=0444 /licenses/ /opt/embedblaze/licenses/
+COPY --from=libs --chmod=0555 /licenses/ /opt/embedblaze/licenses/
+COPY --from=build --chmod=0444 /third-party-crates.txt /opt/embedblaze/licenses/
 COPY --chmod=0444 LICENSE NOTICE /opt/embedblaze/licenses/
 USER 10001:10001
 WORKDIR /opt/embedblaze
