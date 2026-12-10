@@ -35,19 +35,17 @@ RUN --network=none set -eu; python -I /build/prepare_model.py /src/model.onnx /m
 FROM scratch AS models
 COPY --from=prepare /models/ /
 
-# ONNX Runtime as PyPI serves it, by SHA-256; the target arch's wheel is picked below.
-FROM --platform=$BUILDPLATFORM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS wheels-arm64
+# ONNX Runtime as PyPI serves it, by SHA-256; the target arch's wheel is unpacked.
+FROM --platform=$BUILDPLATFORM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS libs
 ADD --checksum=sha256:0b9a492176886992e0e875f06bc0367e333f5fff11711a2d642e18b02f3009cc \
-    https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl /whl/ort.whl
-
-FROM --platform=$BUILDPLATFORM busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS wheels-amd64
+    https://files.pythonhosted.org/packages/ba/e4/1ed1a7a5f4702d899091fa2b976d377995250c307326ec8dc9ae6378aa13/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_aarch64.whl /whl/ort-arm64.whl
 ADD --checksum=sha256:1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536 \
-    https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl /whl/ort.whl
+    https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl /whl/ort-amd64.whl
 
-FROM wheels-${TARGETARCH} AS libs
+ARG TARGETARCH
 WORKDIR /x
 RUN --network=none set -eu; mkdir -p /libs /licenses; \
-    unzip -q /whl/ort.whl onnxruntime/capi/libonnxruntime.so.1.31.1 onnxruntime/LICENSE onnxruntime/ThirdPartyNotices.txt; \
+    unzip -q "/whl/ort-$TARGETARCH.whl" onnxruntime/capi/libonnxruntime.so.1.31.1 onnxruntime/LICENSE onnxruntime/ThirdPartyNotices.txt; \
     mv onnxruntime/capi/libonnxruntime.so.1.31.1 /libs/; \
     mv onnxruntime/LICENSE /licenses/onnxruntime-LICENSE; mv onnxruntime/ThirdPartyNotices.txt /licenses/onnxruntime-ThirdPartyNotices.txt
 
