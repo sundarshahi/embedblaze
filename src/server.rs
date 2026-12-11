@@ -281,6 +281,9 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>, Fail> {
         if name.is_empty() || name.bytes().any(|c| !c.is_ascii_graphic()) {
             return Err(code(400, "bad_request")); // also refuses obsolete line folding
         }
+        if value.bytes().any(|c| (c < b' ' && c != b'\t') || c == 0x7f) {
+            return Err(code(400, "bad_request")); // NUL, bare CR and other control bytes (RFC 9110 5.5)
+        }
         headers.push((name.to_string(), value.trim_matches([' ', '\t']).to_string()));
     }
     Ok(Some((Head { method: method.into(), path: path.into(), headers }, end + 4)))
@@ -901,6 +904,9 @@ mod tests {
         assert_eq!(bad(b"GET / HTTP/1.1\r\n folded: x\r\n\r\n"), Some(code(400, "bad_request")));
         assert_eq!(bad(b"GET / HTTP/1.1\r\nBad Name: x\r\n\r\n"), Some(code(400, "bad_request")));
         assert_eq!(bad(b"GET /\xff HTTP/1.1\r\n\r\n"), Some(code(400, "bad_request")));
+        assert_eq!(bad(b"GET / HTTP/1.1\r\nX: a\0b\r\n\r\n"), Some(code(400, "bad_request")));
+        assert_eq!(bad(b"GET / HTTP/1.1\r\nX: a\rb\r\n\r\n"), Some(code(400, "bad_request")));
+        assert_eq!(ok("GET / HTTP/1.1\r\nX: a\tb\r\n\r\n").0.get("x"), Some("a\tb"));
         let huge = format!("GET / HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(MAX_HEAD));
         assert_eq!(bad(huge.as_bytes()), Some(code(431, "headers_too_large")));
         assert_eq!(bad("a".repeat(MAX_HEAD + 1).as_bytes()), Some(code(431, "headers_too_large")));
