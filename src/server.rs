@@ -145,7 +145,8 @@ fn wait_all(s: &Sem, total: usize, until: Instant) -> usize {
 /// passage text, so a query waits for the text in hand (~0.35 s at 512 tokens on 1 thread) and the queries ahead of
 /// it, never for a whole passage batch. Once passages have had no turn for STARVED since the last passage text ended,
 /// the next one goes before the queries: a query storm slows a backfill but never stops it. Batches sent at the same
-/// time take turns text by text.
+/// time take turns text by text; a passage waiting while another passage runs is taking turns, not starving, so
+/// queries still go between their texts.
 #[derive(Default)]
 struct Turns {
     state: Mutex<Lane>,
@@ -154,6 +155,7 @@ struct Turns {
 #[derive(Default)]
 struct Lane {
     running: bool,
+    passage_running: bool,          // the turn in hand is a passage's
     next: u64,                      // the next ticket
     queries: VecDeque<u64>,         // tickets waiting, in order
     passages: VecDeque<u64>,        // tickets waiting, in order
@@ -166,6 +168,7 @@ impl Drop for Turn<'_> {
     fn drop(&mut self) {
         let mut s = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
         s.running = false;
+        s.passage_running = false;
         if self.1 {
             s.passage_ended = Some(Instant::now());
         }
@@ -189,7 +192,9 @@ impl Turns {
             // the first passage waiting goes before queries from this time
             let starve_at = s.passage_ended.map_or(arrived, |e| e.max(arrived)) + STARVED;
             let first = if query { s.queries.front() } else { s.passages.front() } == Some(&me);
-            if !query && first && now >= starve_at {
+            // waiting while another passage holds the engine is taking turns, not starving
+            let passage_holds = s.running && s.passage_running;
+            if !query && first && !passage_holds && now >= starve_at {
                 s.starving = true;
             }
             let go = !s.running && first && if query { !s.starving } else { s.queries.is_empty() || s.starving };
@@ -202,6 +207,7 @@ impl Turns {
                 }
                 if go {
                     s.running = true;
+                    s.passage_running = !query;
                     return Some(Turn(self, !query));
                 }
                 drop(s);
@@ -209,7 +215,7 @@ impl Turns {
                 return None;
             }
             // the first passage wakes to starve; everyone else is woken when a turn ends or a waiter leaves
-            let wake = if !query && first && !s.starving { until.min(starve_at) } else { until };
+            let wake = if !query && first && !s.starving && !passage_holds { until.min(starve_at) } else { until };
             s = self.cv.wait_timeout(s, wake - now).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
@@ -1003,5 +1009,32 @@ mod tests {
         assert!(turns.take(true, Instant::now() + Duration::from_millis(20)).is_none());
         drop(held);
         assert!(turns.take(false, Instant::now()).is_some());
+    }
+
+    /// A passage's wait while another passage holds the engine is not starving: with two batches taking turns, a
+    /// waiting query still goes next (audit 2026-12-11: queries waited 16 s behind two concurrent backfills).
+    #[test]
+    fn a_query_goes_next_while_passages_take_turns() {
+        let turns = Arc::new(Turns::default());
+        let far = Instant::now() + Duration::from_secs(10);
+        let held = turns.take(false, far).unwrap();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let spawn = |query: bool, name: &'static str| {
+            let (turns, order) = (turns.clone(), order.clone());
+            thread::spawn(move || {
+                let _t = turns.take(query, far).unwrap();
+                order.lock().unwrap().push(name);
+            })
+        };
+        let p1 = spawn(false, "passage 1");
+        let p2 = spawn(false, "passage 2");
+        thread::sleep(STARVED + Duration::from_millis(150)); // a 512-token text takes longer than STARVED
+        let q = spawn(true, "query");
+        thread::sleep(Duration::from_millis(50));
+        drop(held);
+        for t in [p1, p2, q] {
+            t.join().unwrap();
+        }
+        assert_eq!(order.lock().unwrap()[0], "query");
     }
 }

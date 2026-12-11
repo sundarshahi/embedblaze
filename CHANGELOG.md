@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Queries no longer wait behind concurrent passage batches.** With two or more batches taking turns, the waiting
+  passage counted the other batch's text as starving time and went before waiting queries, again and again: a
+  query waited 16 s behind two 64 x 512-token batches. Waiting while another passage holds the engine no longer
+  counts toward STARVED. Test: `a_query_goes_next_while_passages_take_turns`.
+
 ## 0.3.0 (2026-12-10)
 
 Documentation, open-source project files, release signing and a faster start. The model files and the model key
