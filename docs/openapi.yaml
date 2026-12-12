@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: embedblaze
-  version: 0.3.1
+  version: 0.4.0
   summary: Text in, 384-number vectors out (multilingual-e5-small, int8, CPU).
   license:
     name: Apache-2.0
