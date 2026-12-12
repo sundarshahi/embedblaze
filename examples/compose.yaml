@@ -4,7 +4,7 @@
 # The application joins the network (external: true) and calls http://embedblaze:8869.
 services:
   embedblaze:
-    image: ${EMBEDBLAZE_IMAGE:-ghcr.io/sundarshahi/embedblaze:0.3.1}
+    image: ${EMBEDBLAZE_IMAGE:-ghcr.io/sundarshahi/embedblaze:0.4.0}
     restart: unless-stopped
     environment:
       EMBEDBLAZE_TOKEN: ${EMBEDBLAZE_TOKEN:?set EMBEDBLAZE_TOKEN}

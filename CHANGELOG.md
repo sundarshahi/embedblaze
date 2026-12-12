@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-12)
 
 - **`EMBEDBLAZE_METRICS_TOKEN`.** Set, `/metrics` answers only `Authorization: Bearer <it>` (401 otherwise); unset,
   it stays open as before. A token of its own, so the scraper never holds the one that embeds. `Settings` gains
