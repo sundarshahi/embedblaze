@@ -11,6 +11,8 @@ languages. **multilingual-e5-small** (int8) on ONNX Runtime, CPU only, in **abou
 - **Fair**: a search query goes before the next backfill text, so search stays fast while documents are embedded.
 - **Exact**: the same token ids as Hugging Face's tokenizer on 102,666 / 102,666 test texts; vectors within cosine
   0.996 of the fp32 model.
+  The reference is `transformers` 5. Raw `tokenizers` (`Tokenizer.from_file`) and TEI-style servers add a trailing
+  `▁` to texts that end in whitespace or contain U+0085, so don't mix their vectors with embedblaze's.
 - **Private**: bearer token, the model pinned by SHA-256, no text, vector or token ever logged. Distroless,
   non-root, read-only, no network needed. Signed images with build provenance.
 

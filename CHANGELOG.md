@@ -6,6 +6,11 @@
   passage counted the other batch's text as starving time and went before waiting queries, again and again: a
   query waited 16 s behind two 64 x 512-token batches. Waiting while another passage holds the engine no longer
   counts toward STARVED. Test: `a_query_goes_next_while_passages_take_turns`.
+- **Header values with control bytes are refused.** A NUL, a bare CR or another control byte (tab aside) in a
+  header value now answers 400 `bad_request`, as RFC 9110 asks; before, `X: a\0b` was accepted. Nothing reflected
+  or forwarded headers, so this closes no hole today. Test: `heads`.
+- README: the token ids match `transformers` 5, not raw `tokenizers` or TEI, for texts ending in whitespace or
+  containing U+0085.
 
 ## 0.3.0 (2026-12-10)
 
