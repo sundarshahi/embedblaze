@@ -45,7 +45,7 @@ Client examples: [curl](examples/curl.sh), [Python](examples/client.py), [Ruby](
 | 200 | `{"model":"<model key>","dims":384,"vectors":[[...], ...]}`, in input order, L2-normalized |
 | errors | `{"code":"..."}`: 400, 401, 404, 405, 411, 413, 431, 500, 503 `busy` (fall back and retry later) |
 | `GET /health` | 200 when ready, no token |
-| `GET /metrics` | Prometheus text, no token, counts only |
+| `GET /metrics` | Prometheus text, counts only; no token unless `EMBEDBLAZE_METRICS_TOKEN` is set |
 
 Store the model key beside each vector: a new key means re-embed. Texts over 512 tokens are cut. Details:
 [docs/api.md](docs/api.md) and [docs/openapi.yaml](docs/openapi.yaml).

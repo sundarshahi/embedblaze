@@ -31,9 +31,32 @@ pub const FILES: [(&str, &str); 3] = [
     ("tokenizer.json", "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"),
 ];
 
-/// "multilingual-e5-small-int8@" + the first 12 hex digits of body.onnx's SHA-256 (the model file loaded).
+/// The pins of 0.1.0 to 0.3.x, whose key came from body.onnx alone. Kept, so that the vectors stored with it stay
+/// valid while these files are served.
+const KEYED_BY_BODY: [&str; 3] = [
+    "03e0c802214a8b11a74df2fdc689db4ad3ff489d7ddec2fb2e63d6fd3484f423",
+    "fa4fa71dd8bbbdb1767eff1f6e50b0deb5b013f9d812332a3eadd2cabd259a0e",
+    "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+];
+
+/// "multilingual-e5-small-int8@" + 12 hex digits that change with any of the three pinned files: a new tokenizer
+/// or word table changes the vectors as much as a new body does. For the files of 0.1.0 to 0.3.x, the first 12 of
+/// body.onnx's SHA-256 (the key those versions served); for any other, the first 12 of the SHA-256 of the three
+/// pins in FILES order.
 pub fn model_key() -> String {
-    format!("multilingual-e5-small-int8@{}", &FILES[0].1[..12])
+    key_of(&FILES)
+}
+
+fn key_of(files: &[(&str, &str); 3]) -> String {
+    if files.iter().map(|(_, h)| *h).eq(KEYED_BY_BODY) {
+        return format!("multilingual-e5-small-int8@{}", &files[0].1[..12]);
+    }
+    let mut all = Sha256::new();
+    for (_, h) in files {
+        all.update(h.as_bytes());
+    }
+    let hex: String = all.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    format!("multilingual-e5-small-int8@{}", &hex[..12])
 }
 
 /// EMBEDBLAZE_MODEL_DIR, default /opt/embedblaze/models (the image).
@@ -259,5 +282,21 @@ impl Engine {
         let norm = v.iter().map(|a| a * a).sum::<f32>().sqrt().max(1e-12);
         v.iter_mut().for_each(|a| *a /= norm);
         Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_key_follows_every_pinned_file() {
+        // The key stored vectors carry today: it must not move while these files are served.
+        assert_eq!(model_key(), "multilingual-e5-small-int8@03e0c802214a");
+        for i in 0..3 {
+            let mut other = FILES;
+            other[i].1 = "0000000000000000000000000000000000000000000000000000000000000000";
+            assert_ne!(key_of(&other), model_key(), "{} changed, the key did not", FILES[i].0);
+        }
     }
 }

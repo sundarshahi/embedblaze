@@ -26,6 +26,8 @@ const JSON: &str = "application/json";
 
 pub struct Settings {
     pub token: Vec<u8>,
+    /// EMBEDBLAZE_METRICS_TOKEN: when set, `/metrics` asks for it; unset, `/metrics` is open.
+    pub metrics_token: Option<Vec<u8>>,
     pub max_connections: usize,
     pub max_pending: usize,
     pub header_timeout: Duration,
@@ -36,17 +38,25 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// EMBEDBLAZE_TOKEN (required: 32+ characters, no spaces or control characters) and the EMBEDBLAZE_* limits.
+    /// EMBEDBLAZE_TOKEN (required: 32+ characters, no spaces or control characters), EMBEDBLAZE_METRICS_TOKEN
+    /// (optional, the same rules) and the EMBEDBLAZE_* limits.
     pub fn from_env() -> Result<Settings, String> {
         let token = std::env::var("EMBEDBLAZE_TOKEN").unwrap_or_default();
-        if token.chars().count() < TOKEN_MIN || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        if !good_token(&token) {
             return Err(format!(
                 "EMBEDBLAZE_TOKEN must be set to {TOKEN_MIN}+ characters without spaces (openssl rand -hex 32)"
+            ));
+        }
+        let metrics_token = std::env::var("EMBEDBLAZE_METRICS_TOKEN").ok().filter(|t| !t.is_empty());
+        if metrics_token.as_deref().is_some_and(|t| !good_token(t)) {
+            return Err(format!(
+                "EMBEDBLAZE_METRICS_TOKEN must be {TOKEN_MIN}+ characters without spaces (openssl rand -hex 32), or unset"
             ));
         }
         let secs = |name, default| Ok::<_, String>(Duration::from_secs_f64(env_num(name, default)?));
         Ok(Settings {
             token: token.into_bytes(),
+            metrics_token: metrics_token.map(String::into_bytes),
             max_connections: env_count("EMBEDBLAZE_MAX_CONNECTIONS", 16, 1024)?,
             max_pending: env_count("EMBEDBLAZE_MAX_PENDING", 8, 256)?,
             header_timeout: secs("EMBEDBLAZE_HEADER_TIMEOUT_S", 5.0)?,
@@ -289,11 +299,20 @@ pub fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>, Fail> {
     Ok(Some((Head { method: method.into(), path: path.into(), headers }, end + 4)))
 }
 
-/// A POST /v1/embed's head checked: the token, then the body's declared length (no chunked bodies).
-pub fn embed_length(head: &Head, token: &[u8]) -> Result<usize, Fail> {
+fn good_token(t: &str) -> bool {
+    t.chars().count() >= TOKEN_MIN && !t.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// `Authorization: Bearer <token>`, compared in constant time.
+fn bearer(head: &Head, token: &[u8]) -> bool {
     let auth = head.get("Authorization").unwrap_or("");
     let (scheme, given) = auth.split_once(' ').unwrap_or((auth, ""));
-    if !scheme.eq_ignore_ascii_case("bearer") || !ct_eq(given.trim().as_bytes(), token) {
+    scheme.eq_ignore_ascii_case("bearer") && ct_eq(given.trim().as_bytes(), token)
+}
+
+/// A POST /v1/embed's head checked: the token, then the body's declared length (no chunked bodies).
+pub fn embed_length(head: &Head, token: &[u8]) -> Result<usize, Fail> {
+    if !bearer(head, token) {
         return Err(code(401, "unauthorized"));
     }
     if head.get("Transfer-Encoding").is_some() {
@@ -641,6 +660,9 @@ impl Server {
             }
             ("GET", "/metrics") => {
                 cx.route = "/metrics";
+                if self.s.metrics_token.as_deref().is_some_and(|t| !bearer(&head, t)) {
+                    return Err(code(401, "unauthorized"));
+                }
                 let open = self.s.max_connections - *self.slots.0.lock().unwrap_or_else(|e| e.into_inner());
                 return Ok(("text/plain; version=0.0.4", self.metrics.render(open)));
             }

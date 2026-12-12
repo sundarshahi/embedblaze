@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **`EMBEDBLAZE_METRICS_TOKEN`.** Set, `/metrics` answers only `Authorization: Bearer <it>` (401 otherwise); unset,
+  it stays open as before. A token of its own, so the scraper never holds the one that embeds. `Settings` gains
+  `metrics_token`. Test: `metrics_ask_for_their_token_when_one_is_set`.
+- **The model key follows all three pinned files.** A new tokenizer.json or embeddings.bin changes the vectors as
+  much as a new body.onnx, but the key came from body.onnx alone, so vectors stored before would have looked
+  current. Any other set of files now gets a key from all three pins. The files served today keep their key
+  (`@03e0c802214a`): stored vectors stay valid. Test: `model_key_follows_every_pinned_file`.
+
 ## 0.3.1 (2026-12-12)
 
 - **Queries no longer wait behind concurrent passage batches.** With two or more batches taking turns, the waiting

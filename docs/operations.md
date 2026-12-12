@@ -7,6 +7,7 @@ Environment variables. Anything out of range stops the start with exit 1 and the
 | Variable | Default | |
 |---|---|---|
 | `EMBEDBLAZE_TOKEN` | none | **required**, 32+ characters, no spaces (`openssl rand -hex 32`) |
+| `EMBEDBLAZE_METRICS_TOKEN` | none | optional, the same rules: set, `/metrics` asks for it (`Authorization: Bearer`); give the scraper this one, not `EMBEDBLAZE_TOKEN` |
 | `EMBEDBLAZE_BIND` | `127.0.0.1:8869` | the image sets `0.0.0.0:8869` |
 | `EMBEDBLAZE_THREADS` | `1` | ONNX Runtime threads, 1–64. Keep it equal to the CPUs the container gets |
 | `EMBEDBLAZE_MODEL_DIR` | `/opt/embedblaze/models` | body.onnx, embeddings.bin, tokenizer.json |
@@ -76,7 +77,7 @@ it closed its connection (its timeout), the rest of the batch is dropped instead
 
 ## Metrics
 
-`GET /metrics`, Prometheus text format, no token. Counts only: never a text, a vector or the token.
+`GET /metrics`, Prometheus text format. No token, unless `EMBEDBLAZE_METRICS_TOKEN` is set. Counts only: never a text, a vector or the token.
 
 | Metric | |
 |---|---|

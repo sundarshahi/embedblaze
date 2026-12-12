@@ -13,6 +13,7 @@ const TOKEN: &str = "test-token-0123456789abcdef0123456789";
 fn settings(max_connections: usize, max_pending: usize) -> Settings {
     Settings {
         token: TOKEN.into(),
+        metrics_token: None,
         max_connections,
         max_pending,
         header_timeout: Duration::from_secs(2),
@@ -259,6 +260,19 @@ fn metrics_count_without_text_or_token() {
 }
 
 #[test]
+fn metrics_ask_for_their_token_when_one_is_set() {
+    let other = "metrics-token-0123456789abcdef01234567";
+    let addr = start(Settings { metrics_token: Some(other.into()), ..settings(16, 8) });
+    let get = |auth: &str| send(addr, format!("GET /metrics HTTP/1.1\r\n{auth}\r\n").as_bytes());
+    assert_eq!(get("").0, 401);
+    assert_eq!(get(&format!("Authorization: Bearer {TOKEN}\r\n")).0, 401);
+    let (status, _, body) = get(&format!("Authorization: Bearer {other}\r\n"));
+    assert_eq!(status, 200);
+    assert!(body.contains("embedblaze_build_info"));
+    assert_eq!(send(addr, b"GET /health HTTP/1.1\r\n\r\n").0, 200);
+}
+
+#[test]
 fn bounded_connections_and_queue() {
     let addr = start(settings(1, 1));
     // the one connection slot taken by an idle client: the next is turned away at once
@@ -484,6 +498,7 @@ fn refuses_to_start_without_a_strong_token_or_with_bad_settings() {
         ("EMBEDBLAZE_MAX_CONNECTIONS", "1.5"),
         ("EMBEDBLAZE_QUEUE_WAIT_S", "1e300"),
         ("EMBEDBLAZE_SHUTDOWN_S", "-1"),
+        ("EMBEDBLAZE_METRICS_TOKEN", "short"),
     ] {
         let out = binary(Some(TOKEN), &[(name, value)]).wait_with_output().unwrap();
         assert_eq!(out.status.code(), Some(1), "{name}={value}");
