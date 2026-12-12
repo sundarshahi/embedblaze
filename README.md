@@ -22,7 +22,7 @@ languages. **multilingual-e5-small** (int8) on ONNX Runtime, CPU only, in **abou
 TOKEN=$(openssl rand -hex 32)       # the callers need the same value
 docker run -d --name embedblaze --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 192m --memory-swap 192m --stop-timeout 25 \
-  -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN" ghcr.io/sundarshahi/embedblaze:0.3.0
+  -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN" ghcr.io/sundarshahi/embedblaze:0.3.1
 
 curl -s localhost:8869/health
 # {"status":"ready","model":"multilingual-e5-small-int8@03e0c802214a","dims":384}

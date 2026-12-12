@@ -86,7 +86,7 @@ When a target fails, fix the cause and add the input as a unit test.
    `Cargo.lock`s), `docs/openapi.yaml` and the image tags in `docs/` and `examples/`; move the `CHANGELOG.md`
    entries under it.
 2. Push the commit to `main` and wait for CI: the release workflow refuses a commit without a green CI run.
-   Then tag: `git tag -a v0.3.0 -m v0.3.0 && git push origin v0.3.0`.
+   Then tag: `git tag -a v0.3.1 -m v0.3.1 && git push origin v0.3.1`.
 3. Approve the `release` environment if it asks. The [release workflow](.github/workflows/release.yml) checks the tag against `Cargo.toml`, builds and pushes
    the image for linux/amd64 and linux/arm64, signs it, attests provenance and SBOMs, and publishes the GitHub
    release with the CHANGELOG section as notes.

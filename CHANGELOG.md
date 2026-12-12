@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-12)
 
 - **Queries no longer wait behind concurrent passage batches.** With two or more batches taking turns, the waiting
   passage counted the other batch's text as starving time and went before waiting queries, again and again: a
