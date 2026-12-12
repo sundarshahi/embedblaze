@@ -128,7 +128,7 @@ Pin the image by digest after [verifying it](security.md#verifying-a-release-ima
 TOKEN=$(openssl rand -hex 32)
 docker run -d --name embedblaze --restart unless-stopped --read-only --cap-drop ALL \
   --security-opt no-new-privileges --memory 192m --memory-swap 192m --cpus 1 --stop-timeout 25 \
-  -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN" ghcr.io/sundarshahi/embedblaze:0.3.0
+  -p 127.0.0.1:8869:8869 -e EMBEDBLAZE_TOKEN="$TOKEN" ghcr.io/sundarshahi/embedblaze:0.3.1
 ```
 
 Docker never restarts a container for being unhealthy; the `HEALTHCHECK` status is for dashboards and
@@ -162,7 +162,7 @@ As an accessory, published on the server's private address:
 ```yaml
 accessories:
   embed:
-    image: ghcr.io/sundarshahi/embedblaze:0.3.0
+    image: ghcr.io/sundarshahi/embedblaze:0.3.1
     host: 10.0.0.5
     port: "10.0.0.5:8869:8869"     # the private address only
     env:

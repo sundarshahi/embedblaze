@@ -24,7 +24,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: embedblaze
-          image: ghcr.io/sundarshahi/embedblaze:0.3.0
+          image: ghcr.io/sundarshahi/embedblaze:0.3.1
           ports:
             - {name: http, containerPort: 8869}
           env:

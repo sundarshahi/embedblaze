@@ -66,7 +66,7 @@ signed with Sigstore keyless signing (cosign), and carry a SLSA build provenance
 attestation (CycloneDX) per platform. Check them before you deploy:
 
 ```sh
-IMAGE=ghcr.io/sundarshahi/embedblaze:0.3.0
+IMAGE=ghcr.io/sundarshahi/embedblaze:0.3.1
 
 # signature: made by this repository's release workflow, for a tag
 cosign verify "$IMAGE" \
