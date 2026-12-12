@@ -10,7 +10,7 @@ token. The texts it sends may be private (customer documents, support tickets), 
 | Who | What they can do |
 |---|---|
 | a caller with the token | embed texts: spend CPU, within the queue bounds below |
-| anyone who can reach the port, without the token | read `/health` and `/metrics`, hold connection slots for up to about 7 s each, nothing else |
+| anyone who can reach the port, without the token | read `/health` and `/metrics` (`/metrics` not with `EMBEDBLAZE_METRICS_TOKEN` set), hold connection slots for up to about 7 s each, nothing else |
 | anyone else | nothing: the port is not reachable |
 
 ### What it defends
@@ -50,8 +50,9 @@ token. The texts it sends may be private (customer documents, support tickets), 
   answered (so the answer isn't lost to a reset). Someone who can reach the port can keep all slots full by trickling
   heads; callers then get 503 and fall back. Nothing crashes or grows. Every HTTP server that authenticates in HTTP
   has this; the defence is the network. **Publish the port on a private address only, to the callers.**
-- **`/health` and `/metrics` need no token.** They reveal the model key, the version and traffic counts, never
-  content. If request counts are sensitive on your network, don't let anyone but the callers reach the port.
+- **`/health` needs no token, nor does `/metrics` unless `EMBEDBLAZE_METRICS_TOKEN` is set.** They reveal the model
+  key, the version and traffic counts, never content. If request counts are sensitive on your network, set
+  `EMBEDBLAZE_METRICS_TOKEN` and give it to the scraper.
 - **No TLS.** Traffic is plain HTTP. Keep it on the same host or a private network; put a TLS proxy in front if it
   must cross one you don't trust.
 - **One token, no rate limit per caller.** Anyone with the token can use the whole engine. The queue bounds keep

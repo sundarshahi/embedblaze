@@ -106,8 +106,10 @@ paths:
   /metrics:
     get:
       operationId: metrics
-      summary: Prometheus text format. Counts only. No token.
-      security: []
+      summary: Prometheus text format. Counts only. No token unless EMBEDBLAZE_METRICS_TOKEN is set.
+      security:
+        - {}
+        - metricsBearer: []
       responses:
         "200":
           description: Prometheus text exposition format 0.0.4.
@@ -115,6 +117,17 @@ paths:
             text/plain; version=0.0.4:
               schema:
                 type: string
+        "401":
+          description: "`unauthorized`: EMBEDBLAZE_METRICS_TOKEN is set and the request lacks it."
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                const: Bearer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "503":
@@ -125,6 +138,10 @@ components:
       type: http
       scheme: bearer
       description: The value of EMBEDBLAZE_TOKEN.
+    metricsBearer:
+      type: http
+      scheme: bearer
+      description: The value of EMBEDBLAZE_METRICS_TOKEN, where it is set.
   schemas:
     EmbedRequest:
       type: object

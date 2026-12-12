@@ -50,7 +50,7 @@ after the model is loaded and checked, so any 200 means ready.
 
 ## `GET /metrics`
 
-No token. Prometheus text format; the list is in [operations.md](operations.md#metrics).
+No token, unless `EMBEDBLAZE_METRICS_TOKEN` is set: then `Authorization: Bearer <it>`, or 401 `unauthorized`. Prometheus text format; the list is in [operations.md](operations.md#metrics).
 
 ## Errors
 
